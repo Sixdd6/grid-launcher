@@ -4,6 +4,7 @@ pub mod discover;
 mod error;
 mod play_sessions;
 pub use achievements::{AchievementsView, RaUsernameSync};
+pub use cloud::is_sync_channel_lock;
 pub use error::RommError;
 pub use play_sessions::{play_sessions_body, IngestResult, IngestStatus, PlaySessionEntry};
 
@@ -1348,6 +1349,84 @@ mod summary_tests {
             "igdb_metadata": { "genres": "Action" }
         }));
         assert!(summary.genres.is_empty());
+    }
+}
+
+/// RomM 5.5 payload shapes decode (5.5 still answers RomM 5.0-5.4 clients'
+/// fields; these pin the new and changed ones GRID must tolerate).
+#[cfg(test)]
+mod romm_5_5_shape_tests {
+    use super::{RawGameSummary, RawRomDetail, UserInfo};
+    use serde_json::json;
+
+    fn files_5_5() -> serde_json::Value {
+        json!([
+            { "id": 1, "file_name": "Game (USA).iso", "file_size_bytes": 1_000,
+              "is_top_level": true, "category": null, "missing_from_fs": false },
+            { "id": 2, "file_name": "Game (USA) [T-En].ips", "file_size_bytes": 9_000,
+              "is_top_level": true, "category": "patch", "missing_from_fs": true }
+        ])
+    }
+
+    #[test]
+    fn a_5_5_detail_decodes_with_null_revision_and_new_fields() {
+        let raw: RawRomDetail = serde_json::from_value(json!({
+            "id": 301,
+            "name": "Game",
+            "platform_id": 4,
+            "revision": null,
+            "version": null,
+            "has_jsdos_bundle": false,
+            "missing_from_fs": false,
+            "channel_file_id": 1,
+            "user_channels": [{ "id": "6f1c1f0e-0000-4000-8000-000000000001", "name": "Main" }],
+            "snapshot_save_ids": [11, 12],
+            "files": files_5_5()
+        }))
+        .expect("5.5 detail decodes");
+        let detail = raw.into_detail("https://romm.example");
+        assert_eq!(detail.revision, "");
+        assert_eq!(detail.files.len(), 2);
+        assert_eq!(detail.files[1].category, "patch");
+        // The patch file is bigger, but it is not the game file.
+        assert_eq!(detail.largest_game_file_bytes(), 1_000);
+        assert!(!crate::library::content::is_game_category(
+            &detail.files[1].category
+        ));
+    }
+
+    #[test]
+    fn a_5_5_summary_decodes_and_skips_the_patch_file() {
+        let raw: RawGameSummary = serde_json::from_value(json!({
+            "id": 302,
+            "name": "Game",
+            "platform_id": 4,
+            "revision": null,
+            "version": null,
+            "has_jsdos_bundle": true,
+            "missing_from_fs": false,
+            "files": files_5_5()
+        }))
+        .expect("5.5 summary decodes");
+        let summary = raw.into_summary("https://romm.example");
+        assert_eq!(summary.largest_file_bytes, Some(1_000));
+    }
+
+    #[test]
+    fn a_5_5_users_me_decodes() {
+        let me = json!({
+            "id": 3,
+            "username": "tester",
+            "email": "tester@example.invalid",
+            "has_password": false,
+            "email_managed_by_oidc": true,
+            "ra_username": "",
+            "ra_progression": {}
+        });
+        let user: UserInfo = serde_json::from_value(me.clone()).expect("user decodes");
+        assert_eq!((user.id, user.username.as_str()), (3, "tester"));
+        let ra: super::achievements::RaUser = serde_json::from_value(me).expect("ra user decodes");
+        assert_eq!(ra.ra_username(), None);
     }
 }
 

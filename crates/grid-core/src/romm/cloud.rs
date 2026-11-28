@@ -137,6 +137,32 @@ pub(crate) fn delete_status_is_success(status: u16) -> bool {
     (200..300).contains(&status) || status == 404 || status == 410
 }
 
+/// HTTP status RomM 5.5+ sends when a sync channel holds the save or state.
+pub(crate) const SYNC_CHANNEL_LOCK_STATUS: u16 = 409;
+
+/// Whether `err`, from a save/state upload or delete
+/// (`POST /api/saves`, `POST /api/states`, `POST /api/{saves,states}/delete`),
+/// means RomM keeps the record in a sync channel (RomM 5.5+). RomM then
+/// answers 409 with a detail like `"<file> belongs to a sync channel and
+/// can't be changed directly"` (`handler/asset_store.py frozen_conflict`).
+///
+/// Any 409 on these routes counts, without a look at the detail. The detail
+/// is free English text that names the file, so it is a weak key. The only
+/// other 409s on these routes are the save upload's "changed since your last
+/// sync" checks, and RomM makes those only for a request with a `device_id`
+/// and `overwrite=false`. GRID sends no `device_id` and always sends
+/// `overwrite=true`, so it never gets them. The delete and state routes have
+/// no other 409. RomM < 5.5 has no 409 on these routes.
+pub fn is_sync_channel_lock(err: &RommError) -> bool {
+    matches!(
+        err,
+        RommError::Http {
+            status: SYNC_CHANNEL_LOCK_STATUS,
+            ..
+        }
+    )
+}
+
 fn delete_outcome(status: u16) -> Result<(), RommError> {
     if delete_status_is_success(status) {
         Ok(())
@@ -298,7 +324,10 @@ impl RommClient {
 
     /// Deletes ONE save record. RomM's bulk delete stops at the first
     /// missing id with a 404 and keeps every later id, so retention never
-    /// batches. HTTP 404/410 mean the record is already gone: `Ok`.
+    /// batches. HTTP 404/410 mean the record is already gone: `Ok`. RomM
+    /// 5.5+ also refuses a whole batch with 409 when a sync channel holds
+    /// any of its records ([`is_sync_channel_lock`]), one more reason to
+    /// delete one record at a time.
     pub async fn delete_save_record(&self, id: i64) -> Result<(), RommError> {
         delete_outcome(self.delete_save(id).await?)
     }
@@ -366,6 +395,28 @@ mod tests {
         assert!(has(&q, "slot", "vmu0"));
         assert!(!has_key(&q, "autocleanup"));
         assert!(!has_key(&q, "autocleanup_limit"));
+    }
+
+    #[test]
+    fn a_409_is_a_sync_channel_lock_and_nothing_else_is() {
+        let http = |status| RommError::Http {
+            status,
+            excerpt: String::new(),
+        };
+        assert!(is_sync_channel_lock(&http(409)));
+        assert!(is_sync_channel_lock(&RommError::Http {
+            status: 409,
+            excerpt:
+                "{\"detail\":\"a.srm belongs to a sync channel and can't be changed directly\"}"
+                    .into(),
+        }));
+        for status in [400u16, 403, 404, 410, 422, 500, 503] {
+            assert!(!is_sync_channel_lock(&http(status)), "{status}");
+        }
+        assert!(!is_sync_channel_lock(&RommError::Forbidden));
+        assert!(!is_sync_channel_lock(&RommError::Connection("x".into())));
+        // The delete helpers build the 409 with no excerpt; it still counts.
+        assert!(is_sync_channel_lock(&delete_outcome(409).unwrap_err()));
     }
 
     #[test]

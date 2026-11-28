@@ -8,8 +8,17 @@
 //!   `ra_progression` (`{}` when the account has none) with
 //!   `results[] (RAUserGameProgression)` and their `earned_achievements[]`.
 //!
-//! The join: the ROM's `ra_id` equals a progression's `rom_ra_id`; an
-//! achievement's `ra_id` equals an earned entry's `id` (a string on the wire).
+//! The join: the ROM's `ra_id` equals a progression's `rom_ra_id`. Inside
+//! that progression, an achievement is earned when an earned entry's `ra_id`
+//! (RomM 5.5+) equals the achievement's `ra_id`. An earned entry without
+//! `ra_id` (RomM 5.0-5.4) falls back to its `id`, which is the RA badge name,
+//! matched against the achievement's `badge_id`. Several achievements can
+//! share one badge name, so the fallback is only as exact as RomM < 5.5 lets
+//! it be.
+//!
+//! `POST /api/users/{id}/ra/refresh` answers 200 on RomM < 5.5 and 202 (job
+//! queued) on 5.5+; both are success. 5.5 answers 503 when it cannot queue
+//! the job, which GRID reports as a failed refresh.
 //!
 //! Also the RomM side of the RA username (user ruling U6): GRID sets
 //! `ra_username` on the RomM account when the user saves it in Settings. Only
@@ -93,11 +102,14 @@ impl RomRa {
     }
 }
 
-/// `EarnedAchievement`: `id` is the achievement's RA id as a string.
+/// `EarnedAchievement`. `id` is the RA badge name (deprecated in RomM 5.5);
+/// `ra_id` is the achievement's RA id, sent by RomM 5.5+ only.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RaEarned {
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
+    pub ra_id: Option<i64>,
     #[serde(default)]
     pub date: Option<String>,
     #[serde(default)]
@@ -188,6 +200,21 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// Whether `earned` records `achievement`: by RA id when RomM 5.5+ sent
+/// `ra_id`, else by the badge name in `id` against `badge_id` (RomM < 5.5).
+pub fn earned_matches(earned: &RaEarned, achievement: &RaAchievement) -> bool {
+    match earned.ra_id {
+        Some(id) => achievement.ra_id == Some(id),
+        None => match (
+            non_empty(earned.id.as_deref()),
+            non_empty(achievement.badge_id.as_deref()),
+        ) {
+            (Some(badge), Some(expected)) => badge == expected,
+            _ => false,
+        },
+    }
+}
+
 /// Builds the Achievements view. `resolver` turns a badge path or URL into a
 /// fetchable, host-filtered URL (`images::urls::server_resolver`); an empty
 /// result means "no badge".
@@ -206,12 +233,11 @@ pub fn build_view(
         }
         _ => None,
     };
-    let earned_for = |ra_id: Option<i64>| -> Option<&RaEarned> {
-        let id = ra_id?;
+    let earned_for = |a: &RaAchievement| -> Option<&RaEarned> {
         progression?
             .earned_achievements
             .iter()
-            .find(|e| e.id.as_deref().and_then(|s| s.trim().parse::<i64>().ok()) == Some(id))
+            .find(|e| earned_matches(e, a))
     };
     let badge = |first: Option<&str>, second: Option<&str>| -> String {
         [first, second]
@@ -226,7 +252,7 @@ pub fn build_view(
         .achievements()
         .iter()
         .map(|a| {
-            let earned = earned_for(a.ra_id);
+            let earned = earned_for(a);
             let unlocked_at = earned.and_then(|e| {
                 non_empty(e.date.as_deref())
                     .or(non_empty(e.date_hardcore.as_deref()))
@@ -381,7 +407,9 @@ impl RommClient {
         self.checked(request).await
     }
 
-    /// `POST /api/users/{id}/ra/refresh {"incremental": true}`.
+    /// `POST /api/users/{id}/ra/refresh {"incremental": true}`. RomM 5.5+
+    /// queues a job and answers 202 (any 2xx is success); the progress shows
+    /// up once the job ends. A 503 (job not queued) is an error.
     pub async fn refresh_ra_progress(&self, user_id: i64) -> Result<(), RommError> {
         let request = self
             .http
@@ -509,7 +537,7 @@ mod tests {
                     {
                         "rom_ra_id": 999, "max_possible": 1, "num_awarded": 1,
                         "num_awarded_hardcore": 0,
-                        "earned_achievements": [{ "id": "11", "date": "2020-01-01 00:00:00" }]
+                        "earned_achievements": [{ "id": "1001", "date": "2020-01-01 00:00:00" }]
                     },
                     {
                         "rom_ra_id": 5001, "max_possible": 4, "num_awarded": 2,
@@ -517,8 +545,8 @@ mod tests {
                         "most_recent_awarded_date": "2024-03-02 10:00:00",
                         "highest_award_kind": null,
                         "earned_achievements": [
-                            { "id": "11", "date": "2024-01-05 09:00:00" },
-                            { "id": "14", "date": "2024-03-02 10:00:00",
+                            { "id": "1001", "date": "2024-01-05 09:00:00" },
+                            { "id": "1004", "date": "2024-03-02 10:00:00",
                               "date_hardcore": "2024-03-02 10:00:00" }
                         ]
                     }
@@ -579,13 +607,32 @@ mod tests {
         assert_eq!(bare.ra_username(), None);
     }
 
+    /// RomM 5.5 shape: `id` is still the badge name, `ra_id` names the
+    /// achievement. The badge names here deliberately point at other
+    /// achievements, so only an `ra_id` join gets the right rows.
+    fn user_with_progress_5_5() -> RaUser {
+        let mut user = user_with_progress();
+        let game = &mut user.ra_progression.as_mut().unwrap().results[1];
+        game.earned_achievements = serde_json::from_value(json!([
+            { "id": "1002", "ra_id": 11, "date": "2024-01-05 09:00:00" },
+            { "id": "1003", "ra_id": 14, "date": "2024-03-02 10:00:00",
+              "date_hardcore": "2024-03-02 10:00:00" }
+        ]))
+        .unwrap();
+        user
+    }
+
     #[test]
-    fn a_user_with_progress_decodes_earned_ids_as_strings() {
+    fn a_user_with_progress_decodes_earned_badge_names_and_ra_ids() {
         let user = user_with_progress();
         assert_eq!(user.ra_username(), Some("fake-ra-player"));
         let game = &user.ra_progression.as_ref().unwrap().results[1];
         assert_eq!(game.rom_ra_id, Some(5001));
-        assert_eq!(game.earned_achievements[1].id.as_deref(), Some("14"));
+        assert_eq!(game.earned_achievements[1].id.as_deref(), Some("1004"));
+        assert_eq!(game.earned_achievements[1].ra_id, None);
+        let new = user_with_progress_5_5();
+        let game = &new.ra_progression.as_ref().unwrap().results[1];
+        assert_eq!(game.earned_achievements[1].ra_id, Some(14));
         assert_eq!(
             game.earned_achievements[1].date_hardcore.as_deref(),
             Some("2024-03-02 10:00:00")
@@ -610,8 +657,46 @@ mod tests {
     }
 
     #[test]
+    fn the_5_5_join_matches_by_ra_id_not_by_badge_name() {
+        let view = build_view(
+            &rom_with_achievements(),
+            &user_with_progress_5_5(),
+            &resolver,
+        );
+        let order: Vec<Option<i64>> = view.rows.iter().map(|r| r.ra_id).collect();
+        assert_eq!(order, vec![Some(14), Some(11), Some(12), Some(13)]);
+        assert!(view.rows[0].earned && view.rows[0].hardcore);
+        assert!(view.rows[1].earned && !view.rows[1].hardcore);
+        assert!(!view.rows[2].earned && !view.rows[3].earned);
+        assert_eq!(view.summary.earned, 2);
+        assert_eq!(view.summary.hardcore, 1);
+    }
+
+    #[test]
+    fn an_earned_entry_matches_by_ra_id_or_else_by_badge_name() {
+        let ach: RaAchievement =
+            serde_json::from_value(json!({ "ra_id": 11, "badge_id": "1001" })).unwrap();
+        let earned = |v| serde_json::from_value::<RaEarned>(v).unwrap();
+        assert!(earned_matches(
+            &earned(json!({ "id": "x", "ra_id": 11 })),
+            &ach
+        ));
+        assert!(!earned_matches(
+            &earned(json!({ "id": "1001", "ra_id": 12 })),
+            &ach
+        ));
+        assert!(earned_matches(&earned(json!({ "id": "1001" })), &ach));
+        assert!(earned_matches(&earned(json!({ "id": " 1001 " })), &ach));
+        // The old wrong join (id parsed as the RA id) no longer matches.
+        assert!(!earned_matches(&earned(json!({ "id": "11" })), &ach));
+        assert!(!earned_matches(&earned(json!({ "id": "" })), &ach));
+        let no_badge: RaAchievement = serde_json::from_value(json!({ "ra_id": 11 })).unwrap();
+        assert!(!earned_matches(&earned(json!({ "id": "1001" })), &no_badge));
+    }
+
+    #[test]
     fn the_join_ignores_another_games_progression() {
-        // rom_ra_id 999 also lists "11" as earned; it must not leak in.
+        // rom_ra_id 999 also lists badge "1001" as earned; it must not leak in.
         let mut user = user_with_progress();
         user.ra_progression.as_mut().unwrap().results.remove(1);
         let view = build_view(&rom_with_achievements(), &user, &resolver);
@@ -678,7 +763,7 @@ mod tests {
         let mut user = user_with_progress();
         user.ra_progression.as_mut().unwrap().results[1]
             .earned_achievements
-            .retain(|e| e.id.as_deref() != Some("14"));
+            .retain(|e| e.id.as_deref() != Some("1004"));
         let view = build_view(&rom_with_achievements(), &user, &resolver);
         let speedrun = view.rows.iter().find(|r| r.ra_id == Some(14)).unwrap();
         assert!(!speedrun.earned);

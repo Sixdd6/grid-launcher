@@ -105,6 +105,9 @@ pub fn saves_to_prune(records: &[Value], emulator_name: &str, keep: u32) -> Vec<
 /// ([`RommClient::delete_save_record`]: 404/410 count as deleted). A
 /// non-integer id is recorded as failed WITHOUT a request (:1737-1741); any
 /// other failure records the id and the loop continues (:1759-1765).
+/// A record a RomM 5.5+ sync channel holds (HTTP 409,
+/// [`crate::romm::is_sync_channel_lock`]) is skipped quietly: it is
+/// neither deleted nor failed, and the loop goes on to the next record.
 ///
 /// Returns `(deleted_count, failed_ids)`. A failure to list the records
 /// returns `(0, vec![err.to_string()])`. `RommError`'s `Display` never
@@ -142,6 +145,9 @@ pub async fn prune_server_save_records(
         };
         match client.delete_save_record(numeric_id).await {
             Ok(()) => deleted_count += 1,
+            Err(err) if crate::romm::is_sync_channel_lock(&err) => {
+                tracing::debug!("retention kept save {save_id}: a RomM sync channel holds it");
+            }
             Err(_) => failed_ids.push(save_id),
         }
     }

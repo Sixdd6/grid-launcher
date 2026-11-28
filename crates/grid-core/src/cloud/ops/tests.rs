@@ -461,6 +461,85 @@ async fn upload_isolates_per_job_failures_and_prunes_after() {
     assert_eq!(deletes, 2, "limit 1 keeps only the newest");
 }
 
+/// RomM 5.5 sync channels: a manual delete of a held record says why.
+#[tokio::test]
+async fn delete_of_a_sync_channel_record_explains_the_lock() {
+    let server = MockServer::start().await;
+    let locked = json!({"detail": "a.srm belongs to a sync channel and can't be changed directly"});
+    for route in ["/api/saves/delete", "/api/states/delete"] {
+        Mock::given(method("POST"))
+            .and(wm_path(route))
+            .respond_with(ResponseTemplate::new(409).set_body_json(locked.clone()))
+            .mount(&server)
+            .await;
+    }
+    let client = client_for(&server);
+
+    assert_eq!(
+        delete_cloud_record(&client, SaveType::Save, 5).await,
+        Err("RomM keeps this save in a sync channel, so GRID can't replace or delete it.".into())
+    );
+    assert_eq!(
+        delete_cloud_record(&client, SaveType::State, 6).await,
+        Err("RomM keeps this state in a sync channel, so GRID can't replace or delete it.".into())
+    );
+}
+
+/// Other delete failures keep their HTTP status text.
+#[tokio::test]
+async fn delete_failure_other_than_a_lock_keeps_the_status() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(wm_path("/api/saves/delete"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let client = client_for(&server);
+    assert_eq!(
+        delete_cloud_record(&client, SaveType::Save, 5).await,
+        Err("Server returned HTTP 500.".into())
+    );
+}
+
+/// RomM 5.5 sync channels: an upload that would replace a held save fails
+/// with the lock message instead of the generic one.
+#[tokio::test]
+async fn upload_over_a_sync_channel_save_explains_the_lock() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(wm_path("/api/saves"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(
+            json!({"detail": "zelda.srm belongs to a sync channel and can't be changed directly"}),
+        ))
+        .mount(&server)
+        .await;
+    let client = client_for(&server);
+
+    let saves = TempDir::new().unwrap();
+    write_file(&saves.path().join("zelda.srm"), b"a");
+    let entry = entry_named("Dolphin", saves.path().to_str().unwrap());
+    let fx = Fixture::new(config_with(entry, "GameCube"));
+    let mut caches = CloudCaches::default();
+
+    let report = upload_cloud_files_for_game(
+        &client,
+        &fx.ctx(),
+        &mut caches,
+        &game("Zelda", "GameCube", "7"),
+        SaveType::Save,
+    )
+    .await;
+
+    assert_eq!(report.uploaded, 0);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.messages.len(), 1);
+    assert_eq!(report.messages[0].severity, MessageSeverity::Warning);
+    assert_eq!(
+        report.messages[0].text,
+        "RomM keeps this save in a sync channel, so GRID can't replace or delete it."
+    );
+}
+
 fn requests_to(requests: &[wiremock::Request], verb: &str, route: &str) -> Vec<wiremock::Request> {
     requests
         .iter()

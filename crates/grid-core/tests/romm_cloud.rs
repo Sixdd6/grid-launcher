@@ -539,6 +539,57 @@ async fn prune_refetch_failure_returns_a_synthetic_failed_id() {
     assert!(!failed[0].contains("Bearer"), "failed: {failed:?}");
 }
 
+// --- retention: RomM 5.5 sync-channel records are skipped quietly -------
+
+#[tokio::test]
+async fn prune_skips_a_sync_channel_record_and_deletes_the_rest() {
+    let server = MockServer::start().await;
+    let records = json!([
+        {"id": 10, "file_name": "vmu0.bin", "updated_at": "2026-04-08T12:00:00Z", "emulator": "Redream"},
+        {"id": 11, "file_name": "vmu0.bin", "updated_at": "2026-04-08T11:00:00Z", "emulator": "Redream"},
+        {"id": 12, "file_name": "vmu0.bin", "updated_at": "2026-04-08T10:00:00Z", "emulator": "Redream"},
+        {"id": 13, "file_name": "vmu0.bin", "updated_at": "2026-04-08T09:00:00Z", "emulator": "Redream"},
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/api/saves"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(records))
+        .mount(&server)
+        .await;
+    // A sync channel holds 12; RomM refuses it with 409.
+    Mock::given(method("POST"))
+        .and(path("/api/saves/delete"))
+        .and(body_json(json!({"saves": [12]})))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "detail": "vmu0.bin belongs to a sync channel and can't be changed directly"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/saves/delete"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+
+    let client = client_for(&server).await;
+    let (deleted, failed) = prune_server_save_records(&client, "42", "Redream", 1).await;
+
+    assert_eq!(deleted, 2, "11 and 13 go; 12 is kept by its channel");
+    assert!(
+        failed.is_empty(),
+        "a locked record is no failure: {failed:?}"
+    );
+    let mut sent: Vec<serde_json::Value> = delete_requests(&server, "/api/saves/delete").await;
+    sent.sort_by_key(|v| v["saves"][0].as_i64());
+    assert_eq!(
+        sent,
+        vec![
+            json!({"saves": [11]}),
+            json!({"saves": [12]}),
+            json!({"saves": [13]})
+        ]
+    );
+}
+
 // --- Q9: owner per group, limit 0, and state pruning ---------------------
 
 async fn delete_requests(server: &MockServer, route: &str) -> Vec<serde_json::Value> {

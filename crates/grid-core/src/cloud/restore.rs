@@ -781,6 +781,33 @@ mod tests {
         IgnoreSets::default()
     }
 
+    /// RomM 5.5 save/state records add `channel_id` (a UUID or null) and
+    /// URL-encode `download_path`; both pass through untouched.
+    #[test]
+    fn a_5_5_record_with_a_channel_id_is_kept() {
+        let payload = json!([
+            {
+                "id": 41, "rom_id": 7, "file_name": "game.srm", "emulator": "Snes9x",
+                "slot": null, "channel_id": "6f1c1f0e-0000-4000-8000-000000000001",
+                "missing_from_fs": false,
+                "download_path": "/api/saves/41/content/game.srm?timestamp=2026-11-28%2012%3A00%3A00%2B00%3A00",
+                "updated_at": "2026-11-28T12:00:00+00:00"
+            },
+            { "id": 42, "file_name": "game.srm", "channel_id": null }
+        ]);
+        let records = server_records_from_payload(&payload);
+        assert_eq!(records.len(), 2);
+        assert_eq!(
+            records[0]["channel_id"],
+            "6f1c1f0e-0000-4000-8000-000000000001"
+        );
+        assert!(record_timestamp(&records[0]) > 0.0);
+        assert_eq!(
+            crate::cloud::transfer::state_content_candidate_paths(&records[0])[0],
+            "/api/saves/41/content/game.srm?timestamp=2026-11-28%2012%3A00%3A00%2B00%3A00"
+        );
+    }
+
     // --- record_timestamp -------------------------------------------
 
     #[test]

@@ -18,7 +18,7 @@
 //   PUT  /api/users/:id               (form-urlencoded; a non-empty
 //                                       `ra_username` replaces the mock's,
 //                                       an empty one is ignored like RomM)
-//   POST /api/users/:id/ra/refresh    (200 {})
+//   POST /api/users/:id/ra/refresh    (202 {} — RomM 5.5 queues a job)
 //
 // Server firmware (grid-core/src/romm/mod.rs's `firmware`/`firmware_bytes`,
 // used by the `firmware` stage group), served from an optional
@@ -45,6 +45,10 @@
 //                                        full query included, so a spec
 //                                        can read autocleanup params)
 //   POST /api/saves/delete             ({"saves": [id, ...]})
+//   A saves.json record with `"e2e_sync_channel": true` (mock-only, never
+//   sent) acts like a RomM 5.5 save a sync channel holds: a delete batch
+//   that names it, or an upload that would replace it (same rom, file name
+//   and emulator), answers 409 with RomM's detail and changes nothing.
 //   GET  /api/states?rom_id=           (always [] — no group needs seeded
 //                                        state records; states are queried
 //                                        as a side effect of the save-type
@@ -391,7 +395,9 @@ export function firmwareBytesFor(contentKey) {
  * an extra `content` field (plain utf8 text) holding the bytes
  * `GET /api/saves/:id/content` serves for that record. `content` is
  * stripped from the record before it is ever sent to a client — the real
- * `GET /api/saves?rom_id=` response never inlines file bytes.
+ * `GET /api/saves?rom_id=` response never inlines file bytes. A
+ * mock-only `e2e_sync_channel: true` marks a record a RomM 5.5 sync channel
+ * holds; it is stripped the same way.
  */
 async function loadSaveFixtures(fixturesDir) {
   try {
@@ -509,12 +515,14 @@ async function loadFixtures(fixturesDir) {
 
   const saveContentById = new Map();
   const saveRecordsByRom = {};
+  const syncChannelSaveIds = new Set();
   for (const [romId, records] of Object.entries(savesByRom)) {
     saveRecordsByRom[romId] = records.map((record) => {
-      const { content, ...rest } = record;
+      const { content, e2e_sync_channel: syncChannel, ...rest } = record;
       if (content !== undefined) {
         saveContentById.set(String(record.id), Buffer.from(content, "utf8"));
       }
+      if (syncChannel === true) syncChannelSaveIds.add(String(record.id));
       return rest;
     });
   }
@@ -577,9 +585,16 @@ async function loadFixtures(fixturesDir) {
     pngBytes: content.pngBytes,
     saveRecordsByRom,
     saveContentById,
+    syncChannelSaveIds,
     firmwareByPlatform,
     firmwareBytesById,
   };
+}
+
+/** RomM 5.5's 409 detail for a save a sync channel holds
+ *  (`handler/asset_store.py frozen_conflict`). */
+function syncChannelConflict(fileName) {
+  return { detail: `${fileName} belongs to a sync channel and can't be changed directly` };
 }
 
 // --- HTTP helpers ------------------------------------------------------------
@@ -667,7 +682,9 @@ const USER_ID_RE = /^\/api\/users\/(\d+)$/;
 const USER_RA_REFRESH_RE = /^\/api\/users\/(\d+)\/ra\/refresh$/;
 
 /** The fixture user's RA progress: rom 101 (`ra_id` 4242) has achievements
- *  9001 (softcore) and 9003 (hardcore) earned, 9002 locked. */
+ *  9001 (softcore) and 9003 (hardcore) earned, 9002 locked. RomM 5.5 shape:
+ *  `id` is the RA badge name (50001, 50003 in rom-details.json) and `ra_id`
+ *  is the achievement's RA id. */
 const RA_PROGRESSION = {
   total: 1,
   results: [
@@ -679,8 +696,13 @@ const RA_PROGRESSION = {
       most_recent_awarded_date: "2024-02-01 12:00:00",
       highest_award_kind: null,
       earned_achievements: [
-        { id: "9001", date: "2024-01-01 12:00:00" },
-        { id: "9003", date: "2024-02-01 12:00:00", date_hardcore: "2024-02-01 12:00:00" },
+        { id: "50001", ra_id: 9001, date: "2024-01-01 12:00:00" },
+        {
+          id: "50003",
+          ra_id: 9003,
+          date: "2024-02-01 12:00:00",
+          date_hardcore: "2024-02-01 12:00:00",
+        },
       ],
     },
   ],
@@ -932,7 +954,7 @@ async function handleRequest(req, res, state) {
     } catch {
       logEntry.bodyJson = null;
     }
-    sendJson(res, 200, {});
+    sendJson(res, 202, {});
     return;
   }
 
@@ -1076,9 +1098,19 @@ async function handleRequest(req, res, state) {
   if (req.method === "POST" && pathname === "/api/saves") {
     logEntry.query = Object.fromEntries(requestUrl.searchParams.entries());
     logEntry.multipart = parseMultipart(body, req.headers["content-type"]);
+    const q = logEntry.query;
+    const file = (logEntry.multipart ?? []).find((p) => p.filename !== undefined);
+    const held = (state.saveRecordsByRom[String(q.rom_id ?? "")] ?? []).find(
+      (r) =>
+        state.syncChannelSaveIds.has(String(r.id)) &&
+        r.file_name === file?.filename &&
+        (r.emulator ?? "") === (q.emulator ?? ""),
+    );
+    if (held) {
+      sendJson(res, 409, syncChannelConflict(held.file_name));
+      return;
+    }
     if (state.statefulSaves) {
-      const q = logEntry.query;
-      const file = (logEntry.multipart ?? []).find((p) => p.filename !== undefined);
       const record = {
         id: state.nextSaveId++,
         emulator: q.emulator ?? "",
@@ -1101,8 +1133,18 @@ async function handleRequest(req, res, state) {
     } catch {
       logEntry.bodyJson = null;
     }
-    if (state.statefulSaves && Array.isArray(logEntry.bodyJson?.saves)) {
-      const gone = new Set(logEntry.bodyJson.saves.map(String));
+    const ids = Array.isArray(logEntry.bodyJson?.saves) ? logEntry.bodyJson.saves.map(String) : [];
+    // RomM 5.5 checks the whole batch first: one held save refuses all of it.
+    const heldId = ids.find((id) => state.syncChannelSaveIds.has(id));
+    if (heldId !== undefined) {
+      const held = Object.values(state.saveRecordsByRom)
+        .flat()
+        .find((r) => String(r.id) === heldId);
+      sendJson(res, 409, syncChannelConflict(held?.file_name ?? `save ${heldId}`));
+      return;
+    }
+    if (state.statefulSaves && ids.length > 0) {
+      const gone = new Set(ids);
       for (const [romId, records] of Object.entries(state.saveRecordsByRom)) {
         state.saveRecordsByRom[romId] = records.filter((r) => !gone.has(String(r.id)));
       }

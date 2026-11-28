@@ -1020,7 +1020,10 @@ pub(crate) async fn fetch_cloud_records_for_rom(
 
 /// `POST /api/{saves,states}/delete` for one record. HTTP 404/410 count as
 /// a successful deletion, matching retention pruning
-/// (cloud_mixin.py:1752-1758).
+/// (cloud_mixin.py:1752-1758). A record a RomM 5.5+ sync channel holds
+/// (HTTP 409) fails with
+/// [`super::transfer::sync_channel_locked_message`], which the Details
+/// cloud panel shows as is.
 pub async fn delete_cloud_record(
     client: &RommClient,
     save_type: SaveType,
@@ -1032,6 +1035,9 @@ pub async fn delete_cloud_record(
     };
     match outcome {
         Ok(()) => Ok(()),
+        Err(e) if crate::romm::is_sync_channel_lock(&e) => {
+            Err(super::transfer::sync_channel_locked_message(save_type, 1))
+        }
         Err(crate::romm::RommError::Http { status, .. }) => {
             Err(format!("Server returned HTTP {status}."))
         }

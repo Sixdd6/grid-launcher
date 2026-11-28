@@ -368,5 +368,7 @@ mod tests {
         assert!(is_game_category(" Game "));
         assert!(!is_game_category("update"));
         assert!(!is_game_category("dlc"));
+        // RomM 5.5 files patches (.ips, .bps, ...) under their own category.
+        assert!(!is_game_category("patch"));
     }
 }

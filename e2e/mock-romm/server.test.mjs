@@ -11,7 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 
 import { applyRelativeDates, expandSyntheticRoms, orderRoms, startMockRomm } from "./server.mjs";
 
@@ -63,10 +64,28 @@ test("GET /api/users/me returns the fixture user", async () => {
     assert.equal(body.username, "e2euser");
     assert.equal(body.ra_username, "e2e-ra-player");
     const game = body.ra_progression.results.find((g) => g.rom_ra_id === 4242);
+    // RomM 5.5 shape: `id` is the badge name, `ra_id` the achievement.
     assert.deepEqual(
-      game.earned_achievements.map((e) => e.id),
-      ["9001", "9003"],
+      game.earned_achievements.map((e) => [e.id, e.ra_id]),
+      [
+        ["50001", 9001],
+        ["50003", 9003],
+      ],
     );
+  });
+});
+
+test("each earned entry's badge name is the badge_id of the achievement its ra_id names", async () => {
+  await withServer(async ({ url }) => {
+    const me = await fetch(`${url}/api/users/me`, { headers: authHeader() }).then((r) => r.json());
+    const detail = await fetch(`${url}/api/roms/101`, { headers: authHeader() }).then((r) =>
+      r.json(),
+    );
+    const game = me.ra_progression.results.find((g) => g.rom_ra_id === detail.ra_id);
+    for (const earned of game.earned_achievements) {
+      const ach = detail.merged_ra_metadata.achievements.find((a) => a.ra_id === earned.ra_id);
+      assert.equal(earned.id, ach.badge_id);
+    }
   });
 });
 
@@ -109,7 +128,7 @@ test("PUT /api/users/1 sets a non-empty ra_username and ignores an empty one", a
   });
 });
 
-test("POST /api/users/1/ra/refresh answers 200 and logs the JSON body", async () => {
+test("POST /api/users/1/ra/refresh answers 202 and logs the JSON body", async () => {
   const handle = await startMockRomm({ port: 0 });
   try {
     const res = await fetch(`${handle.url}/api/users/1/ra/refresh`, {
@@ -117,7 +136,7 @@ test("POST /api/users/1/ra/refresh answers 200 and logs the JSON body", async ()
       headers: { ...authHeader(), "content-type": "application/json" },
       body: JSON.stringify({ incremental: true }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 202);
     const entry = handle.requestLog.find((e) => e.path === "/api/users/1/ra/refresh");
     assert.deepEqual(entry.bodyJson, { incremental: true });
   } finally {
@@ -748,6 +767,7 @@ test("startMockRomm honors an explicit port", async () => {
 // (library/mod.rs's `content_job`). These pin the mock's side of that.
 
 const contentFixturesDir = path.join(__dirname, "../fixtures-content");
+const cloudSavesFixturesDir = path.join(__dirname, "../fixtures-cloud-saves");
 const firmwareFixturesDir = path.join(__dirname, "../fixtures-firmware");
 const nativeFixturesDir = path.join(__dirname, "../fixtures-native");
 
@@ -1072,5 +1092,60 @@ test("the large-platform fixture serves 2500 roms through limit/offset", async (
     assert.equal(items[499].id, 12500);
   } finally {
     await handle.close();
+  }
+});
+
+// --- RomM 5.5 sync channels: held saves answer 409 --------------------------
+
+/** A copy of fixtures-cloud-saves/ whose rom 603 record 9002 is held by a
+ *  sync channel (`e2e_sync_channel`, mock-only). */
+async function syncChannelFixturesDir() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "mock-romm-sync-channel-"));
+  for (const name of ["platforms.json", "roms.json", "rom-details.json"]) {
+    await copyFile(path.join(cloudSavesFixturesDir, name), path.join(dir, name));
+  }
+  const saves = JSON.parse(await readFile(path.join(cloudSavesFixturesDir, "saves.json"), "utf8"));
+  saves["603"] = saves["603"].map((r) => (r.id === 9002 ? { ...r, e2e_sync_channel: true } : r));
+  await writeFile(path.join(dir, "saves.json"), JSON.stringify(saves));
+  return dir;
+}
+
+test("a save held by a sync channel refuses delete and replace with RomM's 409", async () => {
+  const dir = await syncChannelFixturesDir();
+  try {
+    await withFixtureServer(dir, async ({ url }) => {
+      const list = await fetch(`${url}/api/saves?rom_id=603`, { headers: authHeader() }).then(
+        (r) => r.json(),
+      );
+      const held = list.find((r) => r.id === 9002);
+      assert.equal(held.e2e_sync_channel, undefined, "the mock-only flag never goes out");
+
+      const del = (ids) =>
+        fetch(`${url}/api/saves/delete`, {
+          method: "POST",
+          headers: { ...authHeader(), "content-type": "application/json" },
+          body: JSON.stringify({ saves: ids }),
+        });
+      const refused = await del([9001, 9002]);
+      assert.equal(refused.status, 409);
+      assert.match((await refused.json()).detail, /belongs to a sync channel/);
+      assert.equal((await del([9001])).status, 200);
+
+      const upload = (fileName) => {
+        const form = new FormData();
+        form.append("saveFile", new Blob(["x"]), fileName);
+        return fetch(`${url}/api/saves?rom_id=603&emulator=TestEmu&overwrite=true`, {
+          method: "POST",
+          headers: authHeader(),
+          body: form,
+        });
+      };
+      const replace = await upload(held.file_name);
+      assert.equal(replace.status, 409);
+      assert.match((await replace.json()).detail, /belongs to a sync channel/);
+      assert.equal((await upload("other.sav")).status, 200);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

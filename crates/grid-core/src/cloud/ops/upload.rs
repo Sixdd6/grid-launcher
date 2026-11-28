@@ -181,6 +181,7 @@ pub async fn upload_cloud_files_for_game(
     // carries `autocleanup` (see `save_upload_query`).
     let mut uploaded = 0usize;
     let mut failed: Vec<String> = Vec::new();
+    let mut locked: Vec<String> = Vec::new();
     for job in &jobs {
         let slot = slot_for_job(scope, save_type, job);
         let result = match save_type {
@@ -193,7 +194,13 @@ pub async fn upload_cloud_files_for_game(
         };
         match result {
             Ok(()) => uploaded += 1,
-            Err(_) => failed.push(job.display_name.clone()),
+            Err(err) => {
+                // RomM 5.5+: a sync channel holds the record this would replace.
+                if crate::romm::is_sync_channel_lock(&err) {
+                    locked.push(job.display_name.clone());
+                }
+                failed.push(job.display_name.clone());
+            }
         }
     }
 
@@ -211,6 +218,7 @@ pub async fn upload_cloud_files_for_game(
         uploaded,
         total: jobs.len(),
         failed: failed.clone(),
+        locked,
     };
     let (text, severity) =
         upload_completion_message(&outcome, save_type, retention_failed.len(), save_limit);

@@ -167,9 +167,13 @@ pub async fn upload_native_saves_for_game(
         .upload_save(&rom_id, NATIVE_MULTI_DIR, None, retention_limit, &payload)
         .await;
     cleanup_temp_archives(&[archive_path]);
-    let (uploaded, failed) = match posted {
-        Ok(()) => (1usize, Vec::new()),
-        Err(_) => (0usize, vec![safe_title]),
+    let (uploaded, failed, locked) = match posted {
+        Ok(()) => (1usize, Vec::new(), Vec::new()),
+        // RomM 5.5+: a sync channel holds the record this would replace.
+        Err(err) if crate::romm::is_sync_channel_lock(&err) => {
+            (0usize, vec![safe_title.clone()], vec![safe_title])
+        }
+        Err(_) => (0usize, vec![safe_title], Vec::new()),
     };
 
     // 7. Retention pruning keyed on `native_multi_dir`; Q9: `0` keeps all.
@@ -184,6 +188,7 @@ pub async fn upload_native_saves_for_game(
         uploaded,
         total: 1,
         failed: failed.clone(),
+        locked,
     };
     let (text, severity) = upload_completion_message(
         &outcome,

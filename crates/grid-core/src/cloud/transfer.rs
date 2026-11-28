@@ -867,11 +867,37 @@ fn uploaded_kind_label(save_type: SaveType) -> &'static str {
 
 /// The result of one upload run: how many jobs succeeded, how many were
 /// attempted in total, and the display names of the ones that failed.
+/// `locked` names the failed jobs RomM refused because a sync channel holds
+/// the record they would replace (RomM 5.5+, HTTP 409); each is also in
+/// `failed`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct UploadOutcome {
     pub uploaded: usize,
     pub total: usize,
     pub failed: Vec<String>,
+    pub locked: Vec<String>,
+}
+
+/// What GRID tells the user when RomM 5.5+ refuses to replace or delete
+/// `count` records because a sync channel holds them (HTTP 409).
+pub fn sync_channel_locked_message(save_type: SaveType, count: usize) -> String {
+    let (one, many) = match save_type {
+        SaveType::Save => ("save", "saves"),
+        SaveType::State => ("state", "states"),
+    };
+    if count > 1 {
+        format!("RomM keeps these {many} in a sync channel, so GRID can't replace or delete them.")
+    } else {
+        format!("RomM keeps this {one} in a sync channel, so GRID can't replace or delete it.")
+    }
+}
+
+/// The sync-channel note for an upload where other files failed or went up
+/// too, so it names the locked files.
+fn sync_channel_locked_names_note(names: &[String]) -> String {
+    let joined = names.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    let it = if names.len() > 1 { "them" } else { "it" };
+    format!("RomM keeps {joined} in a sync channel, so GRID can't replace or delete {it}.")
 }
 
 /// Whether an [`upload_completion_message`] is informational or a warning
@@ -895,6 +921,11 @@ pub enum MessageSeverity {
 ///    remove K older cloud saves for retention limit L."` — warning.
 /// 4. otherwise: `"Uploaded N <kind>."` — info.
 ///
+/// Sync channels (RomM 5.5+): when every failure is a locked record and
+/// nothing went up, the message is [`sync_channel_locked_message`] alone.
+/// When some locked records sit beside other failures or uploads, the
+/// row 1/2 text gets a sentence that names the locked files.
+///
 /// `<kind>` is [`uploaded_kind_label`] (singular/plural is baked into that
 /// label itself, matching Python — there is no further pluralization
 /// logic on the count `N`).
@@ -913,6 +944,22 @@ pub fn upload_completion_message(
 ) -> (String, MessageSeverity) {
     let kind_label = uploaded_kind_label(save_type);
 
+    if !outcome.locked.is_empty() && outcome.uploaded == 0 {
+        if outcome.locked.len() >= outcome.failed.len() {
+            return (
+                sync_channel_locked_message(save_type, outcome.locked.len()),
+                MessageSeverity::Warning,
+            );
+        }
+        return (
+            format!(
+                "Cloud upload failed for all matching files. {}",
+                sync_channel_locked_names_note(&outcome.locked)
+            ),
+            MessageSeverity::Warning,
+        );
+    }
+
     if !outcome.failed.is_empty() && outcome.uploaded == 0 {
         return (
             "Cloud upload failed for all matching files.".to_string(),
@@ -928,13 +975,15 @@ pub fn upload_completion_message(
             .cloned()
             .collect::<Vec<_>>()
             .join(", ");
-        return (
-            format!(
-                "Uploaded {} {kind_label}. Failed: {joined}",
-                outcome.uploaded
-            ),
-            MessageSeverity::Warning,
+        let mut text = format!(
+            "Uploaded {} {kind_label}. Failed: {joined}",
+            outcome.uploaded
         );
+        if !outcome.locked.is_empty() {
+            text.push_str(". ");
+            text.push_str(&sync_channel_locked_names_note(&outcome.locked));
+        }
+        return (text, MessageSeverity::Warning);
     }
 
     if retention_failed > 0 {
@@ -1708,6 +1757,22 @@ mod tests {
         );
     }
 
+    /// RomM 5.5 `download_path` URL-encodes its `timestamp` query value.
+    /// Decode-then-encode keeps it byte-for-byte: no `%25` double encoding,
+    /// and `%2B` stays a plus sign, not a space.
+    #[test]
+    fn normalize_candidate_url_keeps_a_5_5_encoded_timestamp() {
+        let raw =
+            "/api/saves/12/content/Game%20(USA).srm?timestamp=2026-11-28%2012%3A00%3A00%2B00%3A00";
+        let normalized = normalize_candidate_url(raw);
+        assert_eq!(
+            normalized,
+            "/api/saves/12/content/Game%20%28USA%29.srm?timestamp=2026-11-28%2012%3A00%3A00%2B00%3A00"
+        );
+        assert!(!normalized.contains("%25"), "{normalized}");
+        assert_eq!(normalize_candidate_url(&normalized), normalized);
+    }
+
     // --- short-circuit predicates ----------------------------------------------
 
     /// `known_latest_requires_matching_id_and_positive_local_mtime` — brief
@@ -1747,12 +1812,88 @@ mod tests {
 
     /// `completion_message_table` — brief extra, all four rows byte-exact.
     #[test]
+    fn sync_channel_locked_message_reads_per_kind_and_count() {
+        assert_eq!(
+            sync_channel_locked_message(SaveType::Save, 1),
+            "RomM keeps this save in a sync channel, so GRID can't replace or delete it."
+        );
+        assert_eq!(
+            sync_channel_locked_message(SaveType::State, 1),
+            "RomM keeps this state in a sync channel, so GRID can't replace or delete it."
+        );
+        assert_eq!(
+            sync_channel_locked_message(SaveType::Save, 3),
+            "RomM keeps these saves in a sync channel, so GRID can't replace or delete them."
+        );
+        assert_eq!(
+            sync_channel_locked_message(SaveType::State, 2),
+            "RomM keeps these states in a sync channel, so GRID can't replace or delete them."
+        );
+    }
+
+    #[test]
+    fn completion_message_explains_sync_channel_locks() {
+        // Every job locked: the lock message alone.
+        let outcome = UploadOutcome {
+            uploaded: 0,
+            total: 1,
+            failed: vec!["a.srm".to_string()],
+            locked: vec!["a.srm".to_string()],
+        };
+        assert_eq!(
+            upload_completion_message(&outcome, SaveType::Save, 0, 5),
+            (
+                "RomM keeps this save in a sync channel, so GRID can't replace or delete it."
+                    .to_string(),
+                MessageSeverity::Warning
+            )
+        );
+        let outcome = UploadOutcome {
+            uploaded: 0,
+            total: 2,
+            failed: vec!["a.state".to_string(), "b.state".to_string()],
+            locked: vec!["a.state".to_string(), "b.state".to_string()],
+        };
+        assert_eq!(
+            upload_completion_message(&outcome, SaveType::State, 0, 5).0,
+            "RomM keeps these states in a sync channel, so GRID can't replace or delete them."
+        );
+        // Nothing went up, one lock and one other failure.
+        let outcome = UploadOutcome {
+            uploaded: 0,
+            total: 2,
+            failed: vec!["a.srm".to_string(), "b.srm".to_string()],
+            locked: vec!["b.srm".to_string()],
+        };
+        assert_eq!(
+            upload_completion_message(&outcome, SaveType::Save, 0, 5).0,
+            "Cloud upload failed for all matching files. RomM keeps b.srm in a sync channel, so GRID can't replace or delete it."
+        );
+        // Some went up, the lock is named after the failure list.
+        let outcome = UploadOutcome {
+            uploaded: 1,
+            total: 3,
+            failed: vec!["b.srm".to_string(), "c.srm".to_string()],
+            locked: vec!["b.srm".to_string(), "c.srm".to_string()],
+        };
+        assert_eq!(
+            upload_completion_message(&outcome, SaveType::Save, 0, 5),
+            (
+                "Uploaded 1 save files. Failed: b.srm, c.srm. RomM keeps b.srm, c.srm in a sync channel, so GRID can't replace or delete them."
+                    .to_string(),
+                MessageSeverity::Warning
+            )
+        );
+    }
+
+    #[test]
     fn completion_message_table() {
         // Row 1: every attempted job failed.
         let outcome = UploadOutcome {
             uploaded: 0,
             total: 2,
             failed: vec!["a.sav".to_string(), "b.sav".to_string()],
+            locked: Vec::new(),
         };
         assert_eq!(
             upload_completion_message(&outcome, SaveType::Save, 0, 5),
@@ -1774,6 +1915,7 @@ mod tests {
                 "e.sav".to_string(),
                 "f.sav".to_string(),
             ],
+            locked: Vec::new(),
         };
         assert_eq!(
             upload_completion_message(&outcome, SaveType::Save, 0, 5),
@@ -1788,6 +1930,7 @@ mod tests {
             uploaded: 4,
             total: 4,
             failed: Vec::new(),
+            locked: Vec::new(),
         };
         assert_eq!(
             upload_completion_message(&outcome, SaveType::State, 2, 5),
@@ -1803,6 +1946,7 @@ mod tests {
             uploaded: 4,
             total: 4,
             failed: Vec::new(),
+            locked: Vec::new(),
         };
         assert_eq!(
             upload_completion_message(&outcome, SaveType::State, 0, 5),
