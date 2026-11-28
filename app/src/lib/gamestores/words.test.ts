@@ -304,7 +304,8 @@ describe('Settings › Stores', () => {
     expect(accountLine(status())).toBe('Signed in as sam_plays');
     expect(accountLine(status({ connection: 'not_connected', installed_count: 3 }))).toBe('Not signed in · 3 games installed here');
     expect(ownedLine(status({ owned_count: 8, installed_count: 3, refreshed_at: now - 300 }), now)).toBe('8 · 3 installed · updated 5 min ago');
-    expect(ownedLine(status({ owned: 'loading' }), now)).toBeNull();
+    expect(ownedLine(status({ owned: 'loading', refreshed_at: 0 }), now)).toBeNull();
+    expect(ownedLine(status({ owned: 'loading', owned_count: 8, installed_count: 3, refreshed_at: now - 300 }), now)).toBe('8 · 3 installed · refreshing');
   });
   it('words the tool row in each state', () => {
     expect(toolLine(status())).toEqual({ kind: 'installed', text: 'gogdl 1.4.0 · installed' });

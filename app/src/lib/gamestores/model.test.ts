@@ -153,9 +153,17 @@ describe('rail', () => {
     expect(availBlock(status({ connection: 'not_connected' }))).toBe('off');
     expect(availBlock(status({ connection: 'expired' }))).toBe('expired');
     expect(availBlock(status({ tool: { state: 'failed' } as never }))).toBe('tool');
-    expect(availBlock(status({ owned: 'loading' }))).toBe('loading');
+    expect(availBlock(status({ owned: 'loading', refreshed_at: 0 }))).toBe('loading');
     expect(availBlock(status({ owned: 'error' }))).toBe('error');
     expect(availBlock(status())).toBe('');
+  });
+  it('keeps listing during a refresh of a list it already has', () => {
+    const refreshing = status({ owned: 'loading', refreshed_at: 5_000 });
+    expect(availBlock(refreshing)).toBe('');
+    expect(storePanel(refreshing, 'available', [storeGame()])).toBeNull();
+    expect(storeRailGroups([refreshing])[0].rows[1].count).toMatchObject({ kind: 'number' });
+    expect(storeCountLine(refreshing, 'available', [storeGame()], 10_000)).toBe('1 game you own and haven’t installed · refreshing');
+    expect(storeHeaderActions(refreshing, 'available', 0).refresh).toBe(false);
   });
   it('badges the heading', () => {
     expect(storeFlag(status())).toBeNull();
@@ -173,7 +181,7 @@ describe('rail', () => {
     expect(g.rows.map((r) => r.label)).toEqual(['Installed', 'Available']);
     expect(g.rows[0].count).toEqual({ kind: 'number', n: 3 });
     expect(g.rows[1].count).toEqual({ kind: 'number', n: 5 });
-    expect(storeRailGroups([status({ owned: 'loading' })])[0].rows[1].count).toEqual({ kind: 'loading' });
+    expect(storeRailGroups([status({ owned: 'loading', refreshed_at: 0 })])[0].rows[1].count).toEqual({ kind: 'loading' });
     expect(storeRailGroups([status({ connection: 'expired' })])[0].rows[1].count).toEqual({ kind: 'attention' });
   });
   it('keeps a status the backend sends for a store it has no group for out', () => {
@@ -226,7 +234,7 @@ describe('store view', () => {
     expect(storeCountLine(status({ refreshed_at: now - 300 }), 'available', [storeGame()], now)).toBe(
       '1 game you own and haven’t installed · updated 5 min ago',
     );
-    expect(storeCountLine(status({ owned: 'loading' }), 'available', [], now)).toBe('Games you own and haven’t installed · loading');
+    expect(storeCountLine(status({ owned: 'loading', refreshed_at: 0 }), 'available', [], now)).toBe('Games you own and haven’t installed · loading');
     expect(storeCountLine(status({ connection: 'expired' }), 'available', [], now)).toBe('Games you own and haven’t installed');
   });
   it('lists the chips', () => {
@@ -252,7 +260,7 @@ describe('store view', () => {
     const failed = storePanel(status({ tool: { state: 'failed', error: 'checksum mismatch' } as never }), 'available', []);
     expect(failed).toMatchObject({ tone: 'err', title: 'Couldn’t install gogdl' });
     expect(failed?.body).toBe('The download didn’t match its checksum, so GRID deleted it. Nothing else changed.');
-    expect(storePanel(status({ owned: 'loading' }), 'available', [])?.kind).toBe('loading');
+    expect(storePanel(status({ owned: 'loading', refreshed_at: 0 }), 'available', [])?.kind).toBe('loading');
     expect(storePanel(status(), 'available', [])?.title).toBe('Every GOG game you own is installed');
     expect(noMatchText('gog', 'installed', ' ash ')).toBe('No installed GOG games match “ash”');
   });

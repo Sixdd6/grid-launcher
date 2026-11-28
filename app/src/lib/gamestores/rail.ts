@@ -38,6 +38,9 @@ export function availBlock(status: StoreStatus): AvailBlock {
     const key = steamKeyState(status);
     if (key !== 'ok') return key;
   } else if (hasTool(status.source) && status.tool.state !== 'installed') return 'tool';
+  // A refresh over a list GRID already has (the cache, or an earlier load)
+  // keeps that list on screen; only a first load blocks.
+  if (status.owned === 'loading' && status.refreshed_at > 0) return '';
   if (status.owned === 'loading' || status.owned === 'idle') return 'loading';
   if (status.owned === 'error') return 'error';
   return '';
@@ -49,6 +52,11 @@ export function availBlock(status: StoreStatus): AvailBlock {
  * login). The backend says so in `in_rail`; the rest is a fallback for a
  * status from before that field was filled.
  */
+/** Whether a refresh is reloading a list Available already shows. */
+export function refreshingOwned(status: StoreStatus): boolean {
+  return status.owned === 'loading' && availBlock(status) === '';
+}
+
 export function storeShown(status: StoreStatus): boolean {
   // Steam leaves the rail on Disconnect, even with games still installed in
   // Steam (design decision 5's Steam exception).

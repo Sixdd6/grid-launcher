@@ -49,7 +49,7 @@ import {
   WAITING_SHEET_SUB,
   WAITING_TAG_TV,
 } from '../../gamestores/steam';
-import { availBlock, type StorePart } from '../../gamestores/rail';
+import { availBlock, refreshingOwned, type StorePart } from '../../gamestores/rail';
 import { agoText, changedAt, plural, sizeGb, toolSize } from '../../gamestores/text';
 import { storePanel, type PanelAct, type StorePanel } from '../../gamestores/view';
 
@@ -68,7 +68,7 @@ export function tvViewTitle(status: StoreStatus, part: StorePart): { name: strin
 export function tvCountLine(status: StoreStatus, part: StorePart, n: number, nowSeconds: number): string {
   if (part === 'installed') return managedByClient(status.source) ? `${plural(n, 'game')} · ${IN_STEAM_LIBRARIES}` : plural(n, 'game');
   if (availBlock(status) !== '') return 'Games you own and haven’t installed';
-  return `${plural(n, 'game')} you own and haven’t installed · updated ${agoText(status.refreshed_at, nowSeconds)}`;
+  return `${plural(n, 'game')} you own and haven’t installed · ${refreshingOwned(status) ? 'refreshing' : `updated ${agoText(status.refreshed_at, nowSeconds)}`}`;
 }
 
 /** A header chip: plain (with a bold part) or the focusable Login expired one. */
@@ -98,7 +98,7 @@ export function tvHeaderActions(status: StoreStatus, part: StorePart, installedC
   return {
     backupAll: backups ? installedCount : 0,
     installer: hasInstaller(status.source),
-    refresh: part === 'available' && availBlock(status) === '',
+    refresh: part === 'available' && availBlock(status) === '' && !refreshingOwned(status),
     select: backups,
   };
 }

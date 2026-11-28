@@ -55,6 +55,8 @@ describe('TV store header (TVStores § Library › Header)', () => {
     expect(tvHeaderActions(status(), 'installed', 3)).toEqual({ backupAll: 3, installer: true, refresh: false, select: true });
     expect(tvHeaderActions(status(), 'available', 3)).toEqual({ backupAll: 0, installer: true, refresh: true, select: false });
     expect(tvHeaderActions(status({ owned: 'loading' }), 'available', 3).refresh).toBe(false);
+    expect(tvHeaderActions(status({ owned: 'loading', refreshed_at: NOW - 300 }), 'available', 3).refresh).toBe(false);
+    expect(tvCountLine(status({ owned: 'loading', refreshed_at: NOW - 300 }), 'available', 5, NOW)).toBe('5 games you own and haven’t installed · refreshing');
   });
 
   it('a panel’s first button is the main one', () => {

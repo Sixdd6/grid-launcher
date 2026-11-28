@@ -76,7 +76,7 @@ describe('Epic Games rail and view', () => {
     });
     expect(storePanel(epicStatus({ tool: { state: 'installing' } as never }), 'available', [])?.actions[0]).toMatchObject({ label: 'Installing legendary…', disabled: true });
     expect(storePanel(epicStatus({ tool: { state: 'failed', error: 'checksum' } as never }), 'available', [])?.title).toBe('Couldn’t install legendary');
-    expect(storePanel(epicStatus({ owned: 'loading' }), 'available', [])).toMatchObject({ kind: 'loading', title: 'Loading your Epic Games games…' });
+    expect(storePanel(epicStatus({ owned: 'loading', refreshed_at: 0 }), 'available', [])).toMatchObject({ kind: 'loading', title: 'Loading your Epic Games games…' });
   });
   it('fades a game GRID can’t install and opens Details for it', () => {
     const ns = epicGame('NorthernStatic');

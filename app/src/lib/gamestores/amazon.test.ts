@@ -79,7 +79,7 @@ describe('Amazon Games rail and view', () => {
     expect(storePanel(amazonStatus({ tool: { state: 'failed', error: FAKE_NILE_GLIBC_ERROR } as never }), 'available', [])?.body).toBe(
       "nile can't run on this computer: it needs a newer Linux system (glibc 2.35 or later).",
     );
-    expect(storePanel(amazonStatus({ owned: 'loading' }), 'available', [])).toMatchObject({ kind: 'loading', title: 'Loading your Amazon Games games…' });
+    expect(storePanel(amazonStatus({ owned: 'loading', refreshed_at: 0 }), 'available', [])).toMatchObject({ kind: 'loading', title: 'Loading your Amazon Games games…' });
   });
   it('tags covers with UPDATE but never a save conflict or the cloud button', () => {
     const fog = amazonGame('Fogline', { update_version: FAKE_AMAZON_UPDATE });

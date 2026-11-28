@@ -27,8 +27,13 @@ export function accountLine(status: StoreStatus): string {
   return 'Not signed in';
 }
 
-/** "8 · 3 installed · updated 5 min ago"; `null` while loading (a spinner and "Loading…"). */
+/**
+ * "8 · 3 installed · updated 5 min ago", "8 · 3 installed · refreshing" while
+ * a refresh reloads a list GRID already has, or `null` while the first list
+ * loads (a spinner and "Loading…").
+ */
 export function ownedLine(status: StoreStatus, nowSeconds: number): string | null {
+  if (status.owned === 'loading' && status.refreshed_at > 0) return `${status.owned_count} · ${status.installed_count} installed · refreshing`;
   if (status.owned === 'loading' || status.owned === 'idle') return null;
   if (status.owned === 'error') return status.owned_error.trim() || 'Couldn’t load your games';
   return `${status.owned_count} · ${status.installed_count} installed · updated ${agoText(status.refreshed_at, nowSeconds)}`;

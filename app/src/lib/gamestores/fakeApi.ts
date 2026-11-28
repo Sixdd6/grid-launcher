@@ -585,6 +585,7 @@ export class FakeStores {
     switch (s) {
       case 'loading':
         status.owned = 'loading';
+        status.refreshed_at = 0;
         break;
       case 'emptyInstalled':
         keep();

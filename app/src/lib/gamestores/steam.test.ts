@@ -75,7 +75,7 @@ describe('the rail group', () => {
   });
 
   it('spins while the owned list loads, and ignores the empty tool', () => {
-    const s = steamStatus({ owned: 'loading' });
+    const s = steamStatus({ owned: 'loading', refreshed_at: 0 });
     expect(s.tool.state).toBe('not_installed');
     expect(availBlock(s)).toBe('loading');
     expect(storeRailGroups([s])[0].rows[1].count).toEqual({ kind: 'loading' });
@@ -149,7 +149,7 @@ describe('the panels in place of the grid', () => {
   });
 
   it('shows loading, everything installed and not connected as the other stores do', () => {
-    expect(storePanel(steamStatus({ owned: 'loading' }), 'available', [])!.title).toBe('Loading your Steam games…');
+    expect(storePanel(steamStatus({ owned: 'loading', refreshed_at: 0 }), 'available', [])!.title).toBe('Loading your Steam games…');
     expect(storePanel(steamStatus(), 'available', [])!.title).toBe('Every Steam game you own is installed');
     expect(storePanel(steamStatus({ connection: 'not_connected' }), 'available', [])!.title).toBe('Steam isn’t connected');
   });

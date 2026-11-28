@@ -2,7 +2,7 @@
 // place of the grid"; prototype `stRenderView`). Pure: what the header says,
 // which chips and actions it has, and the panel that replaces the grid.
 import type { StoreGame, StoreSource, StoreStatus } from '../api';
-import { availBlock, type StorePart } from './rail';
+import { availBlock, refreshingOwned, type StorePart } from './rail';
 import { canBackup, hasCloud, hasInstaller, managedByClient, storeName, storeTool } from './marks';
 import { IN_STEAM_LIBRARIES, steamClientMissing } from './steam';
 import { agoText, plural, sizeGb, toolSize } from './text';
@@ -31,7 +31,7 @@ export function storeCountLine(
   const block = availBlock(status);
   if (block === 'loading') return 'Games you own and haven’t installed · loading';
   if (block !== '') return 'Games you own and haven’t installed';
-  return `${plural(games.length, 'game')} you own and haven’t installed · updated ${agoText(status.refreshed_at, nowSeconds)}`;
+  return `${plural(games.length, 'game')} you own and haven’t installed · ${refreshingOwned(status) ? 'refreshing' : `updated ${agoText(status.refreshed_at, nowSeconds)}`}`;
 }
 
 export type ChipAct = 'settings' | 'sign_in' | null;
@@ -77,7 +77,7 @@ export function storeHeaderActions(
   return {
     backupAll: backup && part === 'installed' ? installedCount : 0,
     installer: hasInstaller(status.source),
-    refresh: part === 'available' && availBlock(status) === '',
+    refresh: part === 'available' && availBlock(status) === '' && !refreshingOwned(status),
     // Select mode (backups) is offered in a backup store's Installed only.
     select: backup && part === 'installed' && installedCount > 0,
   };
