@@ -1732,6 +1732,38 @@ mod tests {
         crate::launch::source::resolve_source_for_host(raw, "win32").unwrap()
     }
 
+    #[test]
+    fn xenia_edge_linux_picks_the_appimage_with_or_without_a_version() {
+        let profile = load_profiles()
+            .iter()
+            .find(|p| p.name == "Xenia Edge (Xbox 360)")
+            .unwrap();
+        let source = crate::launch::source::resolve_source_for_host(
+            profile.source.as_ref().unwrap(),
+            "linux",
+        )
+        .unwrap();
+        for (names, expected) in [
+            (
+                &["xenia_edge_linux.AppImage", "xenia_edge_windows.zip"][..],
+                "xenia_edge_linux.AppImage",
+            ),
+            (
+                &[
+                    "xenia_edge_20261128.1_linux.AppImage",
+                    "xenia_edge_20261128.1_macos.dmg",
+                    "xenia_edge_20261128.1_windows.zip",
+                ][..],
+                "xenia_edge_20261128.1_linux.AppImage",
+            ),
+        ] {
+            let release = release_with(names);
+            let asset = crate::launch::source::select_asset(&source, &release)
+                .unwrap_or_else(|err| panic!("no Linux asset: {}", err.0));
+            assert_eq!(asset.get("name").and_then(|n| n.as_str()), Some(expected));
+        }
+    }
+
     fn release_with(names: &[&str]) -> serde_json::Map<String, serde_json::Value> {
         let assets: Vec<serde_json::Value> = names
             .iter()
@@ -1750,7 +1782,7 @@ mod tests {
 
     #[test]
     fn embedded_sources_pick_the_windows_asset_from_real_release_listings() {
-        let cases: [(&str, &[&str], &str); 9] = [
+        let cases: [(&str, &[&str], &str); 10] = [
             (
                 "DuckStation (Playstation 1)",
                 &[
@@ -1845,6 +1877,16 @@ mod tests {
                     "xenia_edge_windows.zip",
                 ],
                 "xenia_edge_windows.zip",
+            ),
+            (
+                // Since 2026-11 Edge puts the version in every asset name.
+                "Xenia Edge (Xbox 360)",
+                &[
+                    "xenia_edge_20261128.1_linux.AppImage",
+                    "xenia_edge_20261128.1_macos.dmg",
+                    "xenia_edge_20261128.1_windows.zip",
+                ],
+                "xenia_edge_20261128.1_windows.zip",
             ),
         ];
 

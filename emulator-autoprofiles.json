@@ -604,10 +604,10 @@
       "owner": "has207",
       "repo": "xenia-edge",
       "release_tag": "latest",
-      "asset_patterns": ["xenia_edge_windows.zip"],
+      "asset_patterns": ["xenia_edge_windows.zip", "xenia_edge_*_windows.zip"],
       "platform_overrides": {
         "linux": {
-          "asset_patterns": ["xenia_edge_linux.AppImage"]
+          "asset_patterns": ["xenia_edge_linux.AppImage", "xenia_edge_*_linux.AppImage"]
         }
       }
     },
