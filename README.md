@@ -6,7 +6,7 @@ One library for all your games: the ones on your own [RomM](https://github.com/r
 ![GitHub Release](https://img.shields.io/github/v/release/sixdd6/grid-launcher)
 [![Build](https://github.com/Sixdd6/grid-launcher/actions/workflows/build.yml/badge.svg)](https://github.com/Sixdd6/grid-launcher/actions/workflows/build.yml) [![Static Badge](https://img.shields.io/badge/wiki-documentation)](https://github.com/Sixdd6/grid-launcher/wiki)
 
-> GRID is built with the help of AI coding tools. I'd rather you know that up front.
+> GRID is built with the help of AI coding tools. I test every part of it myself, but I'm one person, so I may have missed something. If you find a bug, please [post it in the issues](https://github.com/Sixdd6/grid-launcher/issues).
 
 ## What it does
 
