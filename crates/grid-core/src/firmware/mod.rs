@@ -13,6 +13,7 @@
 pub mod known;
 pub mod local;
 pub mod manifest;
+pub mod region_free;
 pub mod routing;
 pub mod rpcs3;
 mod write;
@@ -45,6 +46,9 @@ use crate::romm::{FirmwareRecord, RommClient};
 pub struct FirmwareTarget {
     pub path: PathBuf,
     pub keywords: Option<Vec<String>>,
+    /// A RetroArch core option that points the core at a region-free BIOS
+    /// dump in this folder ([`region_free`]); `None` for every other target.
+    pub bios_override: Option<region_free::BiosOverride>,
 }
 
 /// Options for [`install_platform_firmware`]. `Default` matches
@@ -554,6 +558,10 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
     )
     .await;
 
+    // A core that also boots a region-free dump: only once routing and the
+    // stand-ins have left every region name empty.
+    region_free::install_region_free(source, &records, targets, &mut installs, &mut warnings).await;
+
     if let Some(path) = manifest {
         manifest::record_installs(path, installs);
     }
@@ -778,6 +786,7 @@ mod tests {
         FirmwareTarget {
             path: PathBuf::from(path),
             keywords: None,
+            bios_override: None,
         }
     }
 
@@ -785,6 +794,7 @@ mod tests {
         FirmwareTarget {
             path: PathBuf::from(path),
             keywords: Some(keywords.iter().map(|s| s.to_string()).collect()),
+            bios_override: None,
         }
     }
 
@@ -943,6 +953,7 @@ mod tests {
                 "scph5501.bin".into(),
                 "scph5502.bin".into(),
             ]),
+            bios_override: None,
         }
     }
 
@@ -1097,6 +1108,7 @@ mod tests {
         let targets = [FirmwareTarget {
             path: bios.clone(),
             keywords: None,
+            bios_override: None,
         }];
         let warnings = install_platform_firmware_from(
             &psx_server(),
@@ -1131,6 +1143,7 @@ mod tests {
         let targets = [FirmwareTarget {
             path: system.clone(),
             keywords: Some(vec!["gba_bios.bin".into()]),
+            bios_override: None,
         }];
         let warnings = install_platform_firmware_from(
             &psx_server(),

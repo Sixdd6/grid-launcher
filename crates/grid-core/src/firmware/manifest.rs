@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::known::known_files;
-use super::{resolve_targets, stand_in_targets, write, FirmwareTarget};
+use super::{region_free, resolve_targets, stand_in_targets, write, FirmwareTarget};
 use crate::romm::FirmwareRecord;
 
 /// The manifest's file name, in the directory that holds the config file.
@@ -112,10 +112,33 @@ pub(crate) fn record_installs(path: &Path, installs: Vec<(PathBuf, String, Vec<P
 /// "Installed" would claim otherwise. A BIOS a keyword target does not name
 /// but stands in for a name it does ([`stand_in_targets`]) is installed
 /// there once a file of that name is.
+///
+/// A target whose core boots a region-free dump ([`region_free`]) counts
+/// every file of the dump's BIOS group as installed while the core option
+/// names a dump that is in place ([`region_free::satisfies`]).
 pub fn firmware_installed(
     records: &[FirmwareRecord],
     targets: &[FirmwareTarget],
     manifest: &FirmwareManifest,
+) -> bool {
+    installed_check(records, targets, manifest, true)
+}
+
+/// [`firmware_installed`] without the region-free override: each file on
+/// its own (the expected set's per-file answer).
+pub(crate) fn firmware_installed_as_named(
+    records: &[FirmwareRecord],
+    targets: &[FirmwareTarget],
+    manifest: &FirmwareManifest,
+) -> bool {
+    installed_check(records, targets, manifest, false)
+}
+
+fn installed_check(
+    records: &[FirmwareRecord],
+    targets: &[FirmwareTarget],
+    manifest: &FirmwareManifest,
+    overrides: bool,
 ) -> bool {
     let mut any = false;
     for record in records {
@@ -123,12 +146,19 @@ pub fn firmware_installed(
         if name.is_empty() {
             continue;
         }
+        let satisfied = |index: usize| {
+            overrides && region_free::satisfies(&targets[index], name, &record.md5_hash)
+        };
         let applicable = resolve_targets(name, targets);
         let stand_ins = stand_in_targets(name, &record.md5_hash, targets, known_files());
         if !applicable.is_empty() || !stand_ins.is_empty() {
             for target in applicable {
                 any = true;
-                if !manifest.installed(&target.path, name) {
+                let index = targets
+                    .iter()
+                    .position(|t| std::ptr::eq(t, target))
+                    .unwrap_or_default();
+                if !satisfied(index) && !manifest.installed(&target.path, name) {
                     return false;
                 }
             }
@@ -137,10 +167,16 @@ pub fn firmware_installed(
             // (or the user) put it there.
             for (index, stand_in) in stand_ins {
                 any = true;
-                if !targets[index].path.join(&stand_in.name).is_file() {
+                if !satisfied(index) && !targets[index].path.join(&stand_in.name).is_file() {
                     return false;
                 }
             }
+            continue;
+        }
+        // A region-free dump (or any file of its group) that routes nowhere
+        // by name: in place while the core boots the dump.
+        if (0..targets.len()).any(satisfied) {
+            any = true;
             continue;
         }
         let keyword_targets: Vec<&FirmwareTarget> =
@@ -171,8 +207,10 @@ pub fn firmware_installed(
 /// Whether any server firmware file can land in one of `targets`: a file
 /// whose name routes there, or a zip whose name routes nowhere but that no
 /// install has looked inside yet (it may hold what a target asks for) or
-/// that an install found something in. `false` means Install would place
-/// nothing for this emulator, so Settings › Systems says "Unavailable".
+/// that an install found something in, or a region-free dump the core can
+/// be pointed at ([`region_free::accepts`]). `false` means Install would
+/// place nothing for this emulator, so Settings › Systems says
+/// "Unavailable".
 pub fn firmware_available(
     records: &[FirmwareRecord],
     targets: &[FirmwareTarget],
@@ -187,6 +225,10 @@ pub fn firmware_available(
         }
         if !resolve_targets(name, targets).is_empty()
             || !stand_in_targets(name, &record.md5_hash, targets, known_files()).is_empty()
+            || targets.iter().any(|t| {
+                region_free::accepts(t, name, &record.md5_hash).is_some()
+                    || region_free::satisfies(t, name, &record.md5_hash)
+            })
         {
             return true;
         }
@@ -217,6 +259,7 @@ mod tests {
         FirmwareTarget {
             path: path.to_path_buf(),
             keywords: None,
+            bios_override: None,
         }
     }
 
@@ -279,6 +322,7 @@ mod tests {
         let keyword = FirmwareTarget {
             path: dir.path().to_path_buf(),
             keywords: Some(vec!["dc_".into()]),
+            bios_override: None,
         };
         assert!(!firmware_installed(
             &[record(1, "scph5501.bin")],
@@ -301,6 +345,7 @@ mod tests {
         let targets = [FirmwareTarget {
             path: cemu.clone(),
             keywords: Some(vec!["keys.txt".into()]),
+            bios_override: None,
         }];
         let records = [record(40, "wiiu.zip")];
         // Before any install has looked inside: not installed.
@@ -336,6 +381,7 @@ mod tests {
         let bios = FirmwareTarget {
             path: dir.path().to_path_buf(),
             keywords: Some(vec!["scph".into()]),
+            bios_override: None,
         };
         let manifest = FirmwareManifest::default();
         assert!(firmware_available(
@@ -358,6 +404,7 @@ mod tests {
         let targets = [FirmwareTarget {
             path: target.clone(),
             keywords: Some(vec!["gba_bios.bin".into()]),
+            bios_override: None,
         }];
         let records = [record(1, "gba.zip")];
         assert!(firmware_available(

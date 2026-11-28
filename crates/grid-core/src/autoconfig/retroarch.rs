@@ -86,7 +86,7 @@ pub fn config_path_candidates(emulator_path: &str) -> Vec<PathBuf> {
 
 /// The truthy set `_retroarch_config_bool` checks against, after
 /// lowercasing and trimming (retroarch.py:168-170).
-fn is_truthy(value: &str) -> bool {
+pub fn is_truthy(value: &str) -> bool {
     matches!(
         value.trim().to_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
@@ -117,7 +117,7 @@ fn strip_matched_quotes(value: &str) -> &str {
 /// blank/`#`-prefixed/no-`=` lines, split on the FIRST `=`, trim both
 /// halves, strip one matched quote pair from the value. Last duplicate key
 /// wins (retroarch.py:190-205).
-fn parse_flat_cfg(raw_content: &str) -> HashMap<String, String> {
+pub fn parse_flat_cfg(raw_content: &str) -> HashMap<String, String> {
     let mut parsed = HashMap::new();
     for raw_line in raw_content.lines() {
         let line = raw_line.trim();

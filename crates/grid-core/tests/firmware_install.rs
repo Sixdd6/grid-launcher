@@ -27,6 +27,7 @@ fn plain(path: &std::path::Path) -> FirmwareTarget {
     FirmwareTarget {
         path: path.to_path_buf(),
         keywords: None,
+        bios_override: None,
     }
 }
 
@@ -34,6 +35,7 @@ fn routed(path: &std::path::Path, keywords: &[&str]) -> FirmwareTarget {
     FirmwareTarget {
         path: path.to_path_buf(),
         keywords: Some(keywords.iter().map(|s| s.to_string()).collect()),
+        bios_override: None,
     }
 }
 

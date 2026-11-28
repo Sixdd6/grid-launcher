@@ -120,6 +120,7 @@ async fn locate_files_installs_into_a_retroarch_layout_and_the_manifest_says_ins
         vec![FirmwareTarget {
             path: system.clone(),
             keywords: None,
+            bios_override: None,
         }],
     )
     .expect("flycast has firmware metadata");

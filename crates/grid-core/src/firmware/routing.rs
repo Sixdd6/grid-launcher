@@ -43,6 +43,7 @@ use crate::launch::selection::{
 use crate::romm::RommClient;
 
 use super::manifest::MANIFEST_FILE;
+use super::region_free;
 use super::{
     install_platform_firmware_from, FirmwareOptions, FirmwareSource, FirmwareTarget, ServerFirmware,
 };
@@ -186,6 +187,7 @@ pub fn targets_for_entry(
         resolved.push(FirmwareTarget {
             path,
             keywords: spec.keywords.clone(),
+            bios_override: None,
         });
     }
 
@@ -306,6 +308,7 @@ pub fn shape_for_retroarch(
                 plan.configs = vec![FirmwareTarget {
                     path: emulator_dir.join(base_dir),
                     keywords: (!file_names.is_empty()).then_some(file_names),
+                    bios_override: None,
                 }];
             }
         }
@@ -323,6 +326,7 @@ pub fn shape_for_retroarch(
                 plan.saves = vec![FirmwareTarget {
                     path: saves_directory(emulator_dir, savefile_directory),
                     keywords: Some(vec![file_name.to_string()]),
+                    bios_override: None,
                 }];
             }
         }
@@ -438,6 +442,21 @@ pub fn firmware_plan<'a>(ctx: &GameFirmwareContext<'a>) -> Option<FirmwarePlan<'
             firmware,
         )?;
         firmware = plan.firmware;
+        // A core that can boot a region-free BIOS dump: its system folder
+        // carries the option that points it there (`region_free`).
+        if let Some(option) = region_free::core_bios_option(core_id) {
+            let cfg = settings.config_path.trim();
+            let cfg = (!cfg.is_empty()).then(|| expand_user(cfg));
+            let file = region_free::options_file(
+                cfg.as_deref(),
+                &emulator_dir_of(entry),
+                option.core_name,
+            );
+            for target in firmware.iter_mut().filter(|t| t.keywords.is_some()) {
+                target.bios_override =
+                    Some(region_free::BiosOverride::for_core(option, file.clone()));
+            }
+        }
         configs = plan.configs;
         saves = plan.saves;
         extract_with_paths = plan.extract_with_paths;
@@ -589,6 +608,7 @@ mod tests {
         FirmwareTarget {
             path,
             keywords: None,
+            bios_override: None,
         }
     }
 
@@ -596,6 +616,7 @@ mod tests {
         FirmwareTarget {
             path,
             keywords: Some(keywords.iter().map(|k| k.to_string()).collect()),
+            bios_override: None,
         }
     }
 

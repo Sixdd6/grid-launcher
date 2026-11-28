@@ -24,8 +24,10 @@ use md5::{Digest, Md5};
 use serde::Serialize;
 
 use super::known::{KnownFile, MatchKind};
-use super::manifest::{firmware_installed, FirmwareManifest};
-use super::{resolve_targets, FirmwareSource, FirmwareTarget, PACK_FIRMWARE_MAX_BYTES};
+use super::manifest::{firmware_installed, firmware_installed_as_named, FirmwareManifest};
+use super::{
+    region_free, resolve_targets, FirmwareSource, FirmwareTarget, PACK_FIRMWARE_MAX_BYTES,
+};
 use crate::romm::FirmwareRecord;
 
 /// How deep a picked folder is searched: the folder and two levels below.
@@ -167,7 +169,12 @@ fn content_present(entry: &Entry, targets: &[FirmwareTarget]) -> bool {
 /// routes to none of them is left out: the emulator does not use it.
 ///
 /// A required file of a `group` stays required only while nothing of its
-/// group is installed (any one region's BIOS serves). Missing optional
+/// group is installed (any one region's BIOS serves).
+///
+/// For a core that can boot a region-free dump ([`region_free`]), the
+/// dumps are listed too while no region file is in place, or while the
+/// core option names one; the named dump, once in place, shows installed
+/// and so satisfies the group. Missing optional
 /// files come after the rest; otherwise the order is RomM's, then GRID's.
 pub fn expected_set(
     known: &[&KnownFile],
@@ -176,6 +183,8 @@ pub fn expected_set(
     manifest: &FirmwareManifest,
 ) -> FirmwareExpected {
     let mut list = entries(known, server);
+    // The region-free dump each target's core boots ([`region_free`]).
+    let active: Vec<Option<String>> = targets.iter().map(region_free::active_dump).collect();
     if !targets.is_empty() {
         let keyword_targets = targets.iter().any(|t| t.keywords.is_some());
         list.retain(|e| {
@@ -183,14 +192,21 @@ pub fn expected_set(
                 || (keyword_targets
                     && e.name.to_lowercase().ends_with(".zip")
                     && e.verified_by == VerifiedBy::Romm)
+                || targets.iter().zip(&active).any(|(t, a)| {
+                    region_free::accepts(t, &e.name, &e.md5).is_some()
+                        || (a.is_some() && region_free::dump_name(t, &e.name, &e.md5) == *a)
+                })
         });
     }
     let installed: Vec<bool> = list
         .iter()
         .map(|e| {
             !targets.is_empty()
-                && (firmware_installed(&[record_of(e)], targets, manifest)
-                    || (e.content && content_present(e, targets)))
+                && (firmware_installed_as_named(&[record_of(e)], targets, manifest)
+                    || (e.content && content_present(e, targets))
+                    || targets.iter().zip(&active).any(|(t, a)| {
+                        a.is_some() && region_free::dump_name(t, &e.name, &e.md5) == *a
+                    }))
         })
         .collect();
     let mut satisfied: BTreeMap<&str, bool> = BTreeMap::new();
@@ -960,6 +976,7 @@ mod tests {
         FirmwareTarget {
             path: path.to_path_buf(),
             keywords: None,
+            bios_override: None,
         }
     }
 
@@ -1035,6 +1052,7 @@ mod tests {
         let only = FirmwareTarget {
             path: PathBuf::from("/bios"),
             keywords: Some(vec!["scph".into()]),
+            bios_override: None,
         };
         let set = expected_set(&refs, &[], &[only], &FirmwareManifest::default());
         let names: Vec<&str> = set.files.iter().map(|f| f.name.as_str()).collect();
