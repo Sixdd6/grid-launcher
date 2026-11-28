@@ -746,10 +746,16 @@ mod tests {
             dir.path().join("config/Beetle PSX/Beetle PSX.opt")
         );
         // A menu config folder of the user's.
-        std::fs::write(&cfg, "rgui_config_directory = \"/cfgs\"\n").unwrap();
+        // Absolute on every system (`/cfgs` is not absolute on Windows).
+        let cfgs = dir.path().join("cfgs");
+        std::fs::write(
+            &cfg,
+            format!("rgui_config_directory = \"{}\"\n", cfgs.display()),
+        )
+        .unwrap();
         assert_eq!(
             options_file(Some(&cfg), Path::new("/emu"), "Beetle PSX"),
-            PathBuf::from("/cfgs/Beetle PSX/Beetle PSX.opt")
+            cfgs.join("Beetle PSX").join("Beetle PSX.opt")
         );
         std::fs::write(&cfg, "rgui_config_directory = \":\\config\"\n").unwrap();
         assert_eq!(
@@ -757,14 +763,18 @@ mod tests {
             PathBuf::from("/emu/config/Beetle PSX/Beetle PSX.opt")
         );
         // Global, at a path of the user's.
+        let all = dir.path().join("opts").join("all.cfg");
         std::fs::write(
             &cfg,
-            "global_core_options = \"true\"\ncore_options_path = \"/opts/all.cfg\"\n",
+            format!(
+                "global_core_options = \"true\"\ncore_options_path = \"{}\"\n",
+                all.display()
+            ),
         )
         .unwrap();
         assert_eq!(
             options_file(Some(&cfg), Path::new("/emu"), "Beetle PSX"),
-            PathBuf::from("/opts/all.cfg")
+            all
         );
         // No retroarch.cfg: beside the emulator, as the core config pass.
         assert_eq!(
