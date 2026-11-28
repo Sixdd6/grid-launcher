@@ -131,14 +131,31 @@ pub fn known_files() -> &'static [KnownFile] {
     FILES.get_or_init(load)
 }
 
-/// The known files for `slug` (slug aliases folded) that apply to an
+/// The slug the known list files `slug`'s BIOS under, as RomM 5.5 looks it
+/// up (`backend/models/firmware.py`): every arcade platform's, Neo Geo
+/// AES/MVS's and the retired arcade boards' under `arcade`
+/// ([`files_bios_under_arcade`](crate::systems::arcade::files_bios_under_arcade));
+/// the Super Game Boy's under RomM's own key `super-gb`; any other slug
+/// under its catalog slug (slug aliases folded).
+pub fn firmware_slug(slug: &str) -> String {
+    let slug = crate::systems::canonical_slug(slug);
+    if crate::systems::arcade::files_bios_under_arcade(&slug) {
+        "arcade".to_string()
+    } else if slug == "sgb" {
+        "super-gb".to_string()
+    } else {
+        slug
+    }
+}
+
+/// The known files for `slug` ([`firmware_slug`]) that apply to an
 /// emulator with `profile`.
 pub fn files_for<'a>(
     files: &'a [KnownFile],
     slug: &str,
     profile: Option<&str>,
 ) -> Vec<&'a KnownFile> {
-    let slug = crate::systems::canonical_slug(slug);
+    let slug = firmware_slug(slug);
     files
         .iter()
         .filter(|f| f.slug == slug && f.applies_to(profile))
@@ -317,5 +334,50 @@ mod tests {
         );
         assert_eq!(names(Some("RetroArch (Multi-System)")), vec!["a.bin"]);
         assert_eq!(names(None), vec!["a.bin", "b.bin"]);
+    }
+
+    #[test]
+    fn arcade_platforms_share_the_arcade_bios() {
+        // RomM 5.5 splits `arcade` (naomi, fbneo, …) but keeps every arcade
+        // BIOS, Neo Geo's included, under `arcade:`; 5.0-5.4 still send the
+        // retired board slugs.
+        let files = known_files();
+        let arcade: Vec<&str> = files_for(files, "arcade", None)
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        assert!(arcade.contains(&"naomi.zip"), "{arcade:?}");
+        assert!(arcade.contains(&"neogeo.zip"), "{arcade:?}");
+        for slug in [
+            "naomi",
+            "naomi2",
+            "naomigd",
+            "atomiswave",
+            "mame",
+            "fbneo",
+            "fba",
+            "neogeomvs",
+            "neogeoaes",
+            "cps2",
+            "model1",
+        ] {
+            let names: Vec<&str> = files_for(files, slug, None)
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect();
+            assert_eq!(names, arcade, "{slug}");
+        }
+        assert!(files_for(files, "dc", None).iter().all(|f| f.slug == "dc"));
+    }
+
+    #[test]
+    fn the_super_game_boy_finds_romms_super_gb_files() {
+        let names: Vec<&str> = files_for(known_files(), "sgb", None)
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        assert!(names.contains(&"sgb_boot.bin"), "{names:?}");
+        assert_eq!(firmware_slug("gbc"), "gbc");
+        assert_eq!(firmware_slug("Naomi"), "arcade");
     }
 }

@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 
 use super::platforms::{is_dos_platform, is_native_platform, is_ps3_platform};
 use super::LibraryError;
+use crate::systems::arcade::is_romset_slug;
 
 // --- Platform predicates and extraction decision --------------------------
 
@@ -27,10 +28,15 @@ use super::LibraryError;
 ///
 /// Both the RomM slug (`model3`, `naomi2`, `neogeomvs`, `cps2`, …) and the
 /// display name ("Sega Model 3", "Neo Geo AES", "CP System II", …) are read,
-/// so a custom-named platform keeps the rule through its slug. Pass `""`
-/// where no slug is known.
+/// so a custom-named platform keeps the rule through its slug. The slugs
+/// RomM 5.5 split out of `arcade` are ROM sets by slug too
+/// ([`is_romset_slug`]: `fba`, `naomigd`, `gaelco`, `stv`, …, and the
+/// retired `model1`, `system16`, `system32`), as they were when RomM filed
+/// them all under `arcade`. Pass `""` where no slug is known.
 pub fn keeps_romset_archive(platform_slug: &str, platform: &str) -> bool {
-    names_romset_platform(platform_slug) || names_romset_platform(platform)
+    is_romset_slug(platform_slug)
+        || names_romset_platform(platform_slug)
+        || names_romset_platform(platform)
 }
 
 /// The name half of [`keeps_romset_archive`], applied to a slug or a name.
@@ -1035,6 +1041,51 @@ mod tests {
             "Neo Geo CD",
             Path::new("game.zip")
         ));
+    }
+
+    #[test]
+    fn romm_5_5_arcade_slugs_keep_their_zips_whole() {
+        // RomM 5.5's split of `arcade`, with the names it gives them, and
+        // the board slugs it retired (RomM 5.0-5.4 still sends them).
+        for (slug, platform) in [
+            ("mame", "MAME"),
+            ("mame-advmame", "AdvanceMAME"),
+            ("fbneo", "FinalBurn Neo"),
+            ("fba", "FinalBurn Alpha"),
+            ("naomi", "NAOMI"),
+            ("naomi2", "NAOMI 2"),
+            ("naomigd", "Sega Naomi GD-ROM"),
+            ("atomiswave", "Atomiswave"),
+            ("gaelco", "Gaelco"),
+            ("namco2x6", "Namco System 246/256"),
+            ("stv", "Sega Titan Video"),
+            ("hikaru", "Sega Hikaru"),
+            ("model1", "Sega Model 1"),
+            ("system16", "Sega System 16"),
+            ("system32", "Sega System 32"),
+            ("system-32", "Namco System 22"),
+        ] {
+            assert!(
+                !should_extract(slug, platform, Path::new("game.zip")),
+                "{slug} must keep its zip"
+            );
+        }
+    }
+
+    #[test]
+    fn romm_5_5_disc_and_pc_arcade_boards_are_extracted() {
+        for (slug, platform) in [
+            ("triforce", "Triforce"),
+            ("chihiro", "Sega Chihiro"),
+            ("lindbergh", "Sega Lindbergh"),
+            ("teknoparrot", "TeknoParrot"),
+            ("type-x", "Type X"),
+        ] {
+            assert!(
+                should_extract(slug, platform, Path::new("game.zip")),
+                "{slug} is not a ROM set"
+            );
+        }
     }
 
     // --- DOS: the archive is the ROM ------------------------------------------

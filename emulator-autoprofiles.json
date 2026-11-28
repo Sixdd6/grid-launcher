@@ -325,7 +325,7 @@
     "name": "Dolphin (GameCube, Wii)",
     "args": "-u \"%emu_dir%/User\" -b -v Vulkan -C Dolphin.Display.Fullscreen=True -C GFX.Settings.InternalResolution=3 -e \"%rom%\"",
     "all_platforms": false,
-    "platform_keywords": ["gamecube", "ngc", "wii"],
+    "platform_keywords": ["gamecube", "ngc", "wii", "triforce"],
     "use_game_title_as_name": false,
     "save_strategy": "single_file",
     "save_directories": [],
@@ -507,7 +507,7 @@
     "name": "FBNeo (Arcade)",
     "args": "\"%rom%\"",
     "all_platforms": false,
-    "platform_keywords": ["final burn", "fbneo"],
+    "platform_keywords": ["final burn", "fbneo", "final burn neo", "final burn alpha"],
     "use_game_title_as_name": false,
     "save_strategy": "single_file",
     "save_directories": [

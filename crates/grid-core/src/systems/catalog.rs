@@ -1,8 +1,10 @@
 //! GRID's own platform catalog, `platforms.json` at the repo root
-//! (romm-storefront-plan 0.9). Generated from RomM 5.4.1's slug and provider
-//! lists by `scripts/data/gen_platforms_json.py`, so a platform's catalog
-//! `name` is the label a RomM server with no custom names shows for it, and
-//! config keyed by label resolves the same with and without RomM.
+//! (romm-storefront-plan 0.9). Generated from RomM 5.5.0-beta.1's slug and
+//! provider lists by `scripts/data/gen_platforms_json.py`, so a platform's
+//! catalog `name` is the label a RomM server with no custom names shows for
+//! it, and config keyed by label resolves the same with and without RomM.
+//! The arcade board slugs RomM 5.5 retired (`cps1`, `model1`, …) keep their
+//! own rows, named from RomM 5.4.1, since 5.0-5.4 servers still send them.
 
 use std::sync::OnceLock;
 
@@ -16,7 +18,7 @@ const PLATFORMS_JSON: &str =
 pub struct CatalogPlatform {
     /// RomM's slug.
     pub slug: String,
-    /// RomM 5.4.1's default name for the slug.
+    /// RomM's default name for the slug.
     pub name: String,
     /// Other names the metadata providers give it (old config keys).
     #[serde(default)]
@@ -118,11 +120,8 @@ mod tests {
     #[test]
     fn every_profile_with_keywords_matches_a_catalog_name() {
         use crate::launch::profiles::{load_profiles, platform_matches_keywords};
-        // FBNeo's keywords name the emulator, not a platform: RomM has no
-        // "FinalBurn" platform, so nothing in the catalog can match them.
-        const NO_PLATFORM: &[&str] = &["FBNeo (Arcade)"];
         for profile in load_profiles() {
-            if profile.platform_keywords.is_empty() || NO_PLATFORM.contains(&profile.name.trim()) {
+            if profile.platform_keywords.is_empty() {
                 continue;
             }
             let hit = catalog().iter().any(|p| {
@@ -139,6 +138,33 @@ mod tests {
         assert_eq!(by_slug("pico").unwrap().name, "Pico-8");
         assert_eq!(by_slug("sega-pico").unwrap().name, "Sega Pico");
         assert_eq!(by_slug("model3").unwrap().name, "Sega Model 3");
+    }
+
+    #[test]
+    fn romm_5_5_platforms_have_rows_and_the_retired_slugs_keep_theirs() {
+        for (slug, name) in [
+            ("mame", "MAME"),
+            ("fbneo", "FinalBurn Neo"),
+            ("naomi", "NAOMI"),
+            ("naomigd", "Sega Naomi GD-ROM"),
+            ("atomiswave", "Atomiswave"),
+            ("triforce", "Triforce"),
+            ("commodore-cdtv", "Commodore CDTV"),
+            ("sgb", "Super Game Boy"),
+            ("arcade", "Arcade"),
+            // Retired in 5.5, named from 5.4.1.
+            ("cps2", "Capcom Play System 2"),
+            ("model1", "Sega Model 1"),
+            ("system16", "Sega System 16"),
+            ("system32", "Sega System 32"),
+            ("system-32", "Namco System 22"),
+        ] {
+            let row = by_slug(slug).unwrap_or_else(|| panic!("no {slug}"));
+            assert_eq!(row.name, name, "{slug}");
+            assert_eq!(canonical_slug(slug), slug, "{slug} must stay its own row");
+        }
+        // `amigacdtv` folders are the CDTV in 5.5, no longer the CD32.
+        assert_ne!(by_slug("commodore-cdtv"), by_slug("amiga-cd32"));
     }
 
     #[test]

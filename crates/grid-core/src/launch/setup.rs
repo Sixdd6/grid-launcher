@@ -922,6 +922,59 @@ mod tests {
     }
 
     #[test]
+    fn romm_5_5_arcade_platforms_get_their_own_retroarch_core() {
+        // RomM 5.5 sends the arcade split as separate platforms, with these
+        // names; the retired slugs still come from 5.0-5.4 servers.
+        for (name, slug, core) in [
+            ("MAME", "mame", "mame"),
+            ("AdvanceMAME", "mame-advmame", "mame2003_plus"),
+            ("FinalBurn Neo", "fbneo", "fbneo"),
+            ("FinalBurn Alpha", "fba", "fbneo"),
+            ("NAOMI", "naomi", "flycast"),
+            ("NAOMI 2", "naomi2", "flycast"),
+            ("Sega Naomi GD-ROM", "naomigd", "flycast"),
+            ("Atomiswave", "atomiswave", "flycast"),
+            ("Sega Model 1", "model1", "mame"),
+            ("Capcom Play System 2", "cps2", "fbneo"),
+            ("Super Game Boy", "sgb", "mgba"),
+            ("Commodore CDTV", "commodore-cdtv", "puae"),
+        ] {
+            let row = one(name, slug, "linux");
+            assert_eq!(row.core.as_deref(), Some(core), "{slug}");
+            assert_eq!(
+                row.options.last().map(|o| o.kind),
+                Some(OptionKind::Retroarch),
+                "{slug}: {:?}",
+                names(&row)
+            );
+        }
+    }
+
+    #[test]
+    fn triforce_recommends_dolphin() {
+        let row = one("Triforce", "triforce", "linux");
+        assert_eq!(recommended_name(&row), Some("Dolphin (GameCube, Wii)"));
+        assert_eq!(row.core, None, "no libretro core runs Triforce");
+    }
+
+    #[test]
+    fn arcade_boards_with_no_supported_emulator_have_no_default() {
+        for (name, slug) in [
+            ("TeknoParrot", "teknoparrot"),
+            ("Sega Chihiro", "chihiro"),
+            ("Sega Lindbergh", "lindbergh"),
+            ("Namco System 246/256", "namco2x6"),
+            ("Namco System 357/369", "namco3xx"),
+            ("DICE", "dice"),
+            ("Singe", "singe"),
+        ] {
+            let row = one(name, slug, "linux");
+            assert_eq!(row.recommended, None, "{slug}: {:?}", names(&row));
+            assert_eq!(row.core, None, "{slug}");
+        }
+    }
+
+    #[test]
     fn retroarch_is_never_offered_without_a_known_core() {
         // Not a slug the core map knows, and no core list entry by name.
         let row = one("Totally Unknown Console", "totally-unknown", "linux");

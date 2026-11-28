@@ -6,6 +6,7 @@
 //! installed rows, which join a [`SystemPlatform`] by slug like installed
 //! RomM rows do.
 
+pub mod arcade;
 pub mod catalog;
 pub mod merge;
 

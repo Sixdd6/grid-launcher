@@ -731,10 +731,52 @@ mod tests {
     }
 
     #[test]
-    fn embedded_slug_map_parses_and_has_73_slugs() {
+    fn embedded_slug_map_parses_and_has_89_slugs() {
         // 75 before the storefront plan's Step 7: `sg-1000` and `x68000`
-        // are now slug aliases of `sg1000` and `sharp-x68000` only.
-        assert_eq!(slug_core_map().len(), 73);
+        // are now slug aliases of `sg1000` and `sharp-x68000` only. 73 before
+        // RomM 5.5: its arcade split (`mame`, `naomi`, …), the retired
+        // arcade boards (`model1`, `system16`, …), `sgb` and `commodore-cdtv`.
+        assert_eq!(slug_core_map().len(), 89);
+    }
+
+    #[test]
+    fn romm_5_5_slugs_get_their_cores() {
+        let map = slug_core_map();
+        let first = |slug: &str| cores_for_slug(slug, map).first().cloned();
+        for (slug, core) in [
+            ("arcade", "fbneo"),
+            ("mame", "mame"),
+            ("mame-advmame", "mame2003_plus"),
+            ("fbneo", "fbneo"),
+            ("fba", "fbneo"),
+            ("naomi", "flycast"),
+            ("naomi2", "flycast"),
+            ("naomigd", "flycast"),
+            ("atomiswave", "flycast"),
+            ("daphne", "daphne"),
+            ("gaelco", "mame"),
+            ("cps1", "fbneo"),
+            ("model1", "mame"),
+            ("system16", "fbneo"),
+            ("system32", "mame"),
+            ("system-32", "mame"),
+            ("sgb", "mgba"),
+            ("commodore-cdtv", "puae"),
+        ] {
+            assert_eq!(first(slug).as_deref(), Some(core), "{slug}");
+        }
+        for slug in [
+            "triforce",
+            "chihiro",
+            "lindbergh",
+            "teknoparrot",
+            "namco2x6",
+            "namco3xx",
+            "dice",
+            "singe",
+        ] {
+            assert_eq!(first(slug), None, "{slug} has no libretro core");
+        }
     }
 
     // --- core_id_from_file_name -----------------------------------------
