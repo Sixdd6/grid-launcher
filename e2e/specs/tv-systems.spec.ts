@@ -100,10 +100,13 @@ async function pickOption(label: string): Promise<void> {
   await waitGone('tv-list');
 }
 
-/** Moves focus to `k`: down first, then up, then right and left. */
+/** Moves focus to `k`: down first, then up, then right and left. Each
+ *  direction stops early once focus stops moving; the cap only bounds a
+ *  list as long as Settings › Systems (RomM 5.5's arcade platforms made it
+ *  longer than 16 rows). */
 async function seek(k: string): Promise<void> {
   for (const dir of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) {
-    for (let i = 0; i < 16 && (await focused()) !== k; i++) {
+    for (let i = 0; i < 64 && (await focused()) !== k; i++) {
       const was = await focused();
       await key(dir);
       await browser.pause(80);
