@@ -7,6 +7,7 @@ use super::catalog::{canonical_slug, CatalogPlatform};
 use super::{PlatformOrigin, SystemPlatform};
 use crate::cloud::scope::is_emulators_platform;
 use crate::romm::Platform;
+use crate::stores::steam::row::STEAM_SLUG;
 
 /// The name token an installed row with no slug is keyed by: lower case,
 /// every run of anything but letters and digits as one dash (the
@@ -143,6 +144,11 @@ pub fn merge(
         if is_emulators_platform(label) {
             continue;
         }
+        // Steam runs its own games: they need no emulator, so they are no
+        // system.
+        if canonical_slug(slug) == STEAM_SLUG {
+            continue;
+        }
         let key = if !slug.trim().is_empty() {
             canonical_slug(slug)
         } else if let Some(found) = rows.values().find(|r| {
@@ -215,6 +221,17 @@ mod tests {
 
     fn find<'a>(rows: &'a [SystemPlatform], slug: &str) -> &'a SystemPlatform {
         rows.iter().find(|r| r.slug == slug).unwrap()
+    }
+
+    #[test]
+    fn installed_steam_games_make_no_system() {
+        let installed = vec![
+            ("Steam".to_string(), "steam".to_string()),
+            ("PlayStation".to_string(), "psx".to_string()),
+        ];
+        let rows = merge(&catalog(), None, &installed);
+        assert!(rows.iter().all(|r| r.slug != "steam"), "{rows:?}");
+        assert_eq!(find(&rows, "psx").installed_count, 1);
     }
 
     #[test]
