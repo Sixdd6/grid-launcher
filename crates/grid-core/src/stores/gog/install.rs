@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -446,6 +447,23 @@ pub fn manifest_path(svc: &GogService, platform: GogPlatform, id: &str, dir: &Pa
     }
 }
 
+/// Writes an empty file exclusion list for a Linux transfer of `id` when
+/// there is none, so gogdl's Linux manager excludes nothing. An existing
+/// list is kept. Windows transfers do not read it.
+pub fn ensure_exclude_list(svc: &GogService, platform: GogPlatform, id: &str) -> io::Result<()> {
+    if platform != GogPlatform::Linux {
+        return Ok(());
+    }
+    let path = svc.exclude_file(id);
+    if path.is_file() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&path, b"")
+}
+
 /// Whether `path` was written at or after `since`.
 pub fn written_since(path: &Path, since: SystemTime) -> bool {
     fs::metadata(path)
@@ -509,6 +527,7 @@ impl StoreJobRunner for GogJob {
         fs::create_dir_all(&self.install_dir)?;
         let support = self.svc.support_dir(&self.store_id);
         fs::create_dir_all(&support)?;
+        ensure_exclude_list(&self.svc, self.platform, &self.store_id)?;
 
         let cmd = self
             .svc
@@ -803,6 +822,7 @@ pub fn remove_dlc(
     if meta.origin == GogOrigin::Gogdl {
         let keep: Vec<String> = meta.dlc.iter().map(|d| d.id.clone()).collect();
         let support = svc.support_dir(&row.store_id);
+        ensure_exclude_list(svc, meta.platform, &row.store_id).map_err(LibraryError::from)?;
         let cmd = svc.gogdl(transfer_args(
             Transfer::Update,
             &row.store_id,
@@ -1084,6 +1104,28 @@ mod tests {
         assert_eq!(removal_refusal(&row, &dir), None);
         assert!(removal_refusal(&row, &root.path().join("GOG")).is_some());
         assert!(removal_refusal(&row, Path::new("/")).is_some());
+    }
+
+    #[test]
+    fn a_linux_transfer_gets_an_empty_exclude_list_and_keeps_an_existing_one() {
+        let root = tempfile::tempdir().unwrap();
+        let svc = GogService::new(
+            root.path().join("data"),
+            reqwest::Client::new(),
+            crate::stores::gog::GogEndpoints::real(),
+        );
+        let path = svc.exclude_file("1449569170");
+        assert!(path.ends_with("gogdl/heroic_gogdl/exclude/1449569170"));
+
+        ensure_exclude_list(&svc, GogPlatform::Windows, "1449569170").unwrap();
+        assert!(!path.exists(), "a Windows transfer doesn't read the list");
+
+        ensure_exclude_list(&svc, GogPlatform::Linux, " 1449569170 ").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"");
+
+        fs::write(&path, b"docs/*\n").unwrap();
+        ensure_exclude_list(&svc, GogPlatform::Linux, "1449569170").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"docs/*\n");
     }
 
     #[test]

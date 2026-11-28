@@ -432,6 +432,16 @@ impl GogService {
         self.tool_dir().join("heroic_gogdl").join("manifests")
     }
 
+    /// The file exclusion list gogdl's Linux installer manager reads before
+    /// every Linux transfer (`heroic_gogdl/exclude/<id>`). gogdl does not
+    /// create it and crashes without it.
+    pub(crate) fn exclude_file(&self, id: &str) -> PathBuf {
+        self.tool_dir()
+            .join("heroic_gogdl")
+            .join("exclude")
+            .join(id.trim())
+    }
+
     /// The support files folder gogdl writes for one product.
     pub(crate) fn support_dir(&self, id: &str) -> PathBuf {
         self.tool_dir().join("support").join(id.trim())
@@ -580,7 +590,9 @@ impl GogService {
 pub(crate) fn tool_exit_error(code: Option<i32>) -> StoreError {
     let reason = match code {
         Some(2) => "there isn't enough disk space".to_string(),
-        Some(1) => "GOG has no build of it for this platform".to_string(),
+        // gogdl exits 1 both when GOG has no build for the platform and
+        // when it crashes, so the reason can't say which.
+        Some(1) => "it hit an error. GOG may have no build of it for this platform".to_string(),
         Some(code) if code < 0 => format!("it was stopped (signal {})", -code),
         Some(code) => format!("it exited with code {code}"),
         None => "it was stopped".to_string(),
