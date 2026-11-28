@@ -220,9 +220,184 @@ pub fn region_of(name: &str) -> &'static str {
     ""
 }
 
+/// A core-named file that a valid BIOS of the same group can be installed
+/// as ([`stand_in_for`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandIn {
+    /// The name the core accepts (`scph5501.bin`), as the core lists it.
+    pub name: String,
+    /// The file has the same known MD5 as that name: it is the same dump.
+    pub same_md5: bool,
+}
+
+/// Which of `wanted` (the file names a core accepts, lower-case: a keyword
+/// target's keywords) a BIOS file can be installed as, when the core does
+/// not name the file itself.
+///
+/// Only a `match: content` group counts (`psx-bios`): any one file of the
+/// group serves the system, so a core that accepts only some names of the
+/// group still runs with another member's bytes under one of its names.
+///
+/// - The file is a member of a group when its `name` is a known name of
+///   the group, or its `md5` is a known MD5 of the group. `name: None`
+///   identifies the file by its MD5 only.
+/// - A wanted name qualifies when it is a known name of the same group.
+/// - The first wanted name with the same known MD5 as the file wins
+///   (`scph7003.bin` is the same dump as `scph5501.bin`). Else the first
+///   wanted name of the file's region ([`region_of`]); a file whose name
+///   gives no region takes the region of a group member with its MD5.
+/// - `None`: not a group member, no wanted name of its group, or no name
+///   of its region.
+pub fn stand_in_for(
+    name: Option<&str>,
+    md5: &str,
+    wanted: &[String],
+    files: &[KnownFile],
+) -> Option<StandIn> {
+    let is_member = |f: &&KnownFile| f.matching == MatchKind::Content && !f.group.is_empty();
+    let md5 = md5.trim().to_lowercase();
+    let by_name: Option<&KnownFile> = name.and_then(|n| {
+        files
+            .iter()
+            .filter(is_member)
+            .find(|f| f.name.eq_ignore_ascii_case(n.trim()))
+    });
+    // The MD5s the file is known by: the one GRID's table states for its
+    // name, and the one given (the server's, or the bytes').
+    let mut md5s: Vec<&str> = Vec::new();
+    if let Some(f) = by_name.filter(|f| f.has_hash()) {
+        md5s.push(f.md5.as_str());
+    }
+    if !md5.is_empty() {
+        md5s.push(md5.as_str());
+    }
+    let mut groups: Vec<&str> = by_name.map(|f| f.group.as_str()).into_iter().collect();
+    for f in files.iter().filter(is_member) {
+        if f.has_hash() && md5s.contains(&f.md5.as_str()) && !groups.contains(&f.group.as_str()) {
+            groups.push(f.group.as_str());
+        }
+    }
+    if groups.is_empty() {
+        return None;
+    }
+
+    let slots: Vec<(&String, &KnownFile)> = wanted
+        .iter()
+        .filter_map(|w| {
+            files
+                .iter()
+                .filter(is_member)
+                .find(|f| f.name.eq_ignore_ascii_case(w) && groups.contains(&f.group.as_str()))
+                .map(|f| (w, f))
+        })
+        .collect();
+    if let Some((w, _)) = slots
+        .iter()
+        .find(|(_, f)| f.has_hash() && md5s.contains(&f.md5.as_str()))
+    {
+        return Some(StandIn {
+            name: (*w).clone(),
+            same_md5: true,
+        });
+    }
+
+    let mut region = name.map(region_of).unwrap_or("");
+    if region.is_empty() {
+        region = files
+            .iter()
+            .filter(is_member)
+            .filter(|f| groups.contains(&f.group.as_str()))
+            .filter(|f| f.has_hash() && md5s.contains(&f.md5.as_str()))
+            .map(|f| region_of(&f.name))
+            .find(|r| !r.is_empty())
+            .unwrap_or("");
+    }
+    if region.is_empty() {
+        return None;
+    }
+    slots
+        .iter()
+        .find(|(w, _)| region_of(w) == region)
+        .map(|(w, _)| StandIn {
+            name: (*w).clone(),
+            same_md5: false,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn retroarch_psx() -> Vec<String> {
+        ["scph5500.bin", "scph5501.bin", "scph5502.bin"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    fn md5_in_table(name: &str) -> String {
+        known_files()
+            .iter()
+            .find(|f| f.slug == "psx" && f.name == name)
+            .unwrap()
+            .md5
+            .clone()
+    }
+
+    #[test]
+    fn a_psx_bios_the_core_does_not_name_stands_in_for_its_region() {
+        let files = known_files();
+        let wanted = retroarch_psx();
+        let as_name = |name: &str| stand_in_for(Some(name), "", &wanted, files);
+        // Same dump as scph5501: by its known MD5.
+        assert_eq!(
+            as_name("scph7003.bin"),
+            Some(StandIn {
+                name: "scph5501.bin".into(),
+                same_md5: true
+            })
+        );
+        assert_eq!(as_name("scph7001.bin").unwrap().name, "scph5501.bin");
+        assert!(!as_name("scph7001.bin").unwrap().same_md5);
+        assert_eq!(as_name("scph7002.bin").unwrap().name, "scph5502.bin");
+        assert_eq!(as_name("SCPH7502.BIN").unwrap().name, "scph5502.bin");
+        assert_eq!(as_name("scph1000.bin").unwrap().name, "scph5500.bin");
+        // No region by name: the region of a member with its MD5.
+        assert_eq!(as_name("scph9002(7502).bin").unwrap().name, "scph5502.bin");
+        // No region at all, or not a group member.
+        assert_eq!(as_name("ps1_rom.bin"), None);
+        assert_eq!(as_name("gba_bios.bin"), None);
+        assert_eq!(as_name("readme.txt"), None);
+    }
+
+    #[test]
+    fn a_stand_in_is_found_by_md5_alone() {
+        let files = known_files();
+        let wanted = retroarch_psx();
+        let by_md5 = |name: &str| stand_in_for(None, &md5_in_table(name), &wanted, files);
+        assert_eq!(by_md5("scph7001.bin").unwrap().name, "scph5501.bin");
+        assert_eq!(by_md5("scph7502.bin").unwrap().name, "scph5502.bin");
+        assert!(by_md5("scph7003.bin").unwrap().same_md5);
+        assert_eq!(
+            stand_in_for(None, "00000000000000000000000000000000", &wanted, files),
+            None
+        );
+        assert_eq!(stand_in_for(None, "", &wanted, files), None);
+    }
+
+    #[test]
+    fn a_stand_in_needs_a_wanted_name_of_the_same_group() {
+        let files = known_files();
+        // A core that names only the Japan BIOS: a North America file has
+        // nothing of its region to stand in for.
+        let japan = vec!["scph5500.bin".to_string()];
+        assert_eq!(stand_in_for(Some("scph7001.bin"), "", &japan, files), None);
+        // Name-matched firmware (not a content group) never stands in.
+        let gba = vec!["gba_bios.bin".to_string()];
+        assert_eq!(stand_in_for(Some("scph7001.bin"), "", &gba, files), None);
+        let dc = vec!["dc_boot.bin".to_string()];
+        assert_eq!(stand_in_for(Some("dc_flash.bin"), "", &dc, files), None);
+    }
 
     #[test]
     fn region_of_reads_the_bios_name() {

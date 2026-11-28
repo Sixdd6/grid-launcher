@@ -452,6 +452,9 @@ pub fn plan_locate(
     let mut installs: Vec<LocalInstall> = Vec::new();
     let mut temp = Vec::new();
     let mut unmatched = 0u32;
+    // Valid BIOS files the emulator does not name, installed under a name
+    // it does once every direct match has claimed its name.
+    let mut stand_ins: Vec<(String, u64, String, PathBuf, String)> = Vec::new();
     for f in found {
         let file = display_name(&f.path);
         tracing::debug!("firmware: checking {}", f.path.display());
@@ -479,7 +482,14 @@ pub fn plan_locate(
             });
             continue;
         };
-        match match_file(&file, size, &md5, expected) {
+        let matched = match_file(&file, size, &md5, expected);
+        if matched == FileMatch::Unknown && !is_archive(&file) {
+            if let Some(name) = stand_in_name(&md5, expected) {
+                stand_ins.push((name, size, md5, f.path.clone(), file));
+                continue;
+            }
+        }
+        match matched {
             FileMatch::Verified(name) => {
                 push_install(&mut installs, &name, size, &md5, &f.path, &file, true)
             }
@@ -513,6 +523,9 @@ pub fn plan_locate(
             FileMatch::Unknown => unmatched += 1,
         }
     }
+    for (name, size, md5, path, file) in stand_ins {
+        push_install(&mut installs, &name, size, &md5, &path, &file, true);
+    }
     LocatePlan {
         installs,
         report: LocateReport {
@@ -522,6 +535,23 @@ pub fn plan_locate(
         },
         _temp: temp,
     }
+}
+
+/// The expected name a picked BIOS the emulator does not name can install
+/// as ([`super::known::stand_in_for`], by its MD5 only: a picked file must
+/// be a known dump). Only a name not installed yet qualifies, so a stand-in
+/// never replaces a file that is in place.
+fn stand_in_name(md5: &str, expected: &[ExpectedFile]) -> Option<String> {
+    let wanted: Vec<String> = expected
+        .iter()
+        .filter(|e| !e.installed)
+        .map(|e| e.name.to_lowercase())
+        .collect();
+    let stand_in = super::known::stand_in_for(None, md5, &wanted, super::known::known_files())?;
+    expected
+        .iter()
+        .find(|e| e.name.eq_ignore_ascii_case(&stand_in.name))
+        .map(|e| e.name.clone())
 }
 
 fn push_install(
@@ -1009,6 +1039,47 @@ mod tests {
         let set = expected_set(&refs, &[], &[only], &FirmwareManifest::default());
         let names: Vec<&str> = set.files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["scph5501.bin"]);
+    }
+
+    #[test]
+    fn locate_maps_a_known_dump_the_core_does_not_name_to_its_region() {
+        // The emulator names only scph5500-5502 (RetroArch's Beetle PSX).
+        let md5_of_known = |name: &str| {
+            crate::firmware::known::known_files()
+                .iter()
+                .find(|f| f.slug == "psx" && f.name == name)
+                .unwrap()
+                .md5
+                .clone()
+        };
+        let line = |name: &str, installed: bool| ExpectedFile {
+            name: name.into(),
+            size: 524288,
+            md5: md5_of_known(name),
+            required: true,
+            installed,
+            verified_by: VerifiedBy::Grid,
+            region: String::new(),
+        };
+        let expected = vec![
+            line("scph5500.bin", false),
+            line("scph5501.bin", false),
+            line("scph5502.bin", true),
+        ];
+        assert_eq!(
+            stand_in_name(&md5_of_known("scph7001.bin"), &expected),
+            Some("scph5501.bin".into())
+        );
+        // Its region's name is in place already: nothing to stand in for.
+        assert_eq!(
+            stand_in_name(&md5_of_known("scph7002.bin"), &expected),
+            None
+        );
+        // Not a known dump.
+        assert_eq!(
+            stand_in_name(&md5_of(b"FAKE-BIOS-not-real"), &expected),
+            None
+        );
     }
 
     #[test]

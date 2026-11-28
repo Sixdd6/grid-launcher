@@ -19,7 +19,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use super::{resolve_targets, write, FirmwareTarget};
+use super::known::known_files;
+use super::{resolve_targets, stand_in_targets, write, FirmwareTarget};
 use crate::romm::FirmwareRecord;
 
 /// The manifest's file name, in the directory that holds the config file.
@@ -108,7 +109,9 @@ pub(crate) fn record_installs(path: &Path, installs: Vec<(PathBuf, String, Vec<P
 /// at install time (`install_platform_firmware_recorded`), so until an
 /// install has looked inside it, it counts as not installed. `false` when
 /// nothing routes anywhere: then Install has nothing to put in place, and
-/// "Installed" would claim otherwise.
+/// "Installed" would claim otherwise. A BIOS a keyword target does not name
+/// but stands in for a name it does ([`stand_in_targets`]) is installed
+/// there once a file of that name is.
 pub fn firmware_installed(
     records: &[FirmwareRecord],
     targets: &[FirmwareTarget],
@@ -121,10 +124,20 @@ pub fn firmware_installed(
             continue;
         }
         let applicable = resolve_targets(name, targets);
-        if !applicable.is_empty() {
+        let stand_ins = stand_in_targets(name, &record.md5_hash, targets, known_files());
+        if !applicable.is_empty() || !stand_ins.is_empty() {
             for target in applicable {
                 any = true;
                 if !manifest.installed(&target.path, name) {
+                    return false;
+                }
+            }
+            // A BIOS the core does not name stands in for one it does: in
+            // place once a file of that name is there, whichever server file
+            // (or the user) put it there.
+            for (index, stand_in) in stand_ins {
+                any = true;
+                if !targets[index].path.join(&stand_in.name).is_file() {
                     return false;
                 }
             }
@@ -172,7 +185,9 @@ pub fn firmware_available(
         if name.is_empty() {
             return false;
         }
-        if !resolve_targets(name, targets).is_empty() {
+        if !resolve_targets(name, targets).is_empty()
+            || !stand_in_targets(name, &record.md5_hash, targets, known_files()).is_empty()
+        {
             return true;
         }
         if !name.to_lowercase().ends_with(".zip") || keyword_targets.is_empty() {

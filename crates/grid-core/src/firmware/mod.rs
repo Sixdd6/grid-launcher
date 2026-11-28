@@ -21,6 +21,8 @@ mod write;
 /// [`FirmwareSource`]: see [`local`].
 pub use local::LocalFirmwareSource;
 
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
@@ -125,6 +127,38 @@ pub fn resolve_targets<'a>(
         .filter(|target| match &target.keywords {
             None => true,
             Some(keywords) => keywords.iter().any(|kw| lower.contains(kw.as_str())),
+        })
+        .collect()
+}
+
+/// The keyword targets a BIOS the targets do not name can still be
+/// installed in, each with the name to install it as
+/// ([`known::stand_in_for`]): `(index into targets, stand-in)`. A target
+/// whose keywords match `file_name` takes the file by name instead
+/// ([`resolve_targets`]), and a plain target takes every file, so neither
+/// is listed. `md5` is the file's stated MD5 (`""` when unstated).
+///
+/// This is how a RetroArch core that lists `scph5500/5501/5502.bin` still
+/// gets a PlayStation BIOS when the server holds `scph7003.bin`: any one
+/// file of a `match: content` group serves the system.
+pub fn stand_in_targets(
+    file_name: &str,
+    md5: &str,
+    targets: &[FirmwareTarget],
+    files: &[known::KnownFile],
+) -> Vec<(usize, known::StandIn)> {
+    let lower = file_name.to_lowercase();
+    targets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, target)| {
+            let keywords = target.keywords.as_ref()?;
+            if keywords.iter().any(|kw| lower.contains(kw.as_str())) {
+                return None;
+            }
+            known::stand_in_for(Some(file_name), md5, keywords, files)
+                .filter(|s| write::is_plain_file_name(&s.name))
+                .map(|s| (index, s))
         })
         .collect()
 }
@@ -359,8 +393,9 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
 
     let mut warnings = Vec::new();
     let mut installs: Vec<(PathBuf, String, Vec<PathBuf>)> = Vec::new();
+    let mut stand_ins: Vec<StandInCandidate> = Vec::new();
 
-    for record in records {
+    for (index, record) in records.iter().enumerate() {
         let file_name = record.file_name.clone();
         if file_name.is_empty() {
             continue;
@@ -368,12 +403,31 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
 
         let applicable = resolve_targets(&file_name, targets);
         let lower = file_name.to_lowercase();
+        // A BIOS a keyword target does not name, but that stands in for a
+        // name it does: placed after every file routed by name, below.
+        let before = stand_ins.len();
+        if write::is_plain_file_name(&file_name) {
+            for (target, stand_in) in
+                stand_in_targets(&file_name, &record.md5_hash, targets, known::known_files())
+            {
+                stand_ins.push(StandInCandidate {
+                    record: index,
+                    target,
+                    stand_in,
+                });
+            }
+        }
+        let stands_in = stand_ins.len() > before;
         // A zip whose own name matches no keyword target may still hold the
         // file one asks for (a `wiiu.zip` holding Cemu's `keys.txt`), so it
         // is downloaded and routed by its members instead.
         let route_inside = applicable.is_empty()
+            && !stands_in
             && lower.ends_with(".zip")
             && targets.iter().any(|t| t.keywords.is_some());
+        if applicable.is_empty() && stands_in {
+            continue;
+        }
         if applicable.is_empty() && !route_inside {
             // No target's keywords match, so this file has nowhere to go.
             // Logged, not a warning to the caller: the pass still
@@ -399,14 +453,14 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
         }
 
         if route_inside {
-            let data = match source.bytes(&record).await {
+            let data = match source.bytes(record).await {
                 Ok(data) => data,
                 Err(e) => {
                     warnings.push(format!("Failed to download firmware {file_name}: {e}"));
                     continue;
                 }
             };
-            if let Err(warning) = verify_download(&record, &data) {
+            if let Err(warning) = verify_download(record, &data) {
                 warnings.push(warning);
                 continue;
             }
@@ -456,14 +510,14 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
             && lower.ends_with(".zip")
             && should_keep_zip(&file_name, targets, &applicable);
 
-        let data = match source.bytes(&record).await {
+        let data = match source.bytes(record).await {
             Ok(data) => data,
             Err(e) => {
                 warnings.push(format!("Failed to download firmware {file_name}: {e}"));
                 continue;
             }
         };
-        if let Err(warning) = verify_download(&record, &data) {
+        if let Err(warning) = verify_download(record, &data) {
             warnings.push(warning);
             continue;
         }
@@ -490,11 +544,116 @@ pub async fn install_platform_firmware_from<S: FirmwareSource>(
         }
     }
 
+    install_stand_ins(
+        source,
+        &records,
+        targets,
+        stand_ins,
+        &mut installs,
+        &mut warnings,
+    )
+    .await;
+
     if let Some(path) = manifest {
         manifest::record_installs(path, installs);
     }
 
     warnings
+}
+
+/// One file that can be installed under a name a keyword target accepts
+/// ([`stand_in_targets`]).
+struct StandInCandidate {
+    /// Index into the source's records.
+    record: usize,
+    /// Index into the targets.
+    target: usize,
+    stand_in: known::StandIn,
+}
+
+/// The stand-in pass of [`install_platform_firmware_from`], after every file
+/// routed by name is in place. Per target and accepted name, at most one
+/// file is written, and only when no file (or link) of that name is there
+/// yet: an existing file is never overwritten, whatever
+/// `FirmwareOptions::skip_existing` says. The candidates for one name are
+/// tried in this order: the same dump first (`same_md5`), then the source's
+/// order; a candidate that fails to download or verify passes to the next.
+/// A written file is recorded in the manifest under the source file it
+/// came from.
+async fn install_stand_ins<S: FirmwareSource>(
+    source: &S,
+    records: &[FirmwareRecord],
+    targets: &[FirmwareTarget],
+    mut candidates: Vec<StandInCandidate>,
+    installs: &mut Vec<(PathBuf, String, Vec<PathBuf>)>,
+    warnings: &mut Vec<String>,
+) {
+    // Stable: the source's order stays within one rank.
+    candidates.sort_by_key(|c| {
+        (
+            c.target,
+            c.stand_in.name.to_lowercase(),
+            !c.stand_in.same_md5,
+        )
+    });
+    let mut done: HashSet<(usize, String)> = HashSet::new();
+    // Each record downloads at most once; `None`: it failed (warned once).
+    let mut fetched: HashMap<usize, Option<Vec<u8>>> = HashMap::new();
+    for c in candidates {
+        let slot = (c.target, c.stand_in.name.to_lowercase());
+        if done.contains(&slot) {
+            continue;
+        }
+        let target = &targets[c.target];
+        if target
+            .path
+            .join(&c.stand_in.name)
+            .symlink_metadata()
+            .is_ok()
+        {
+            done.insert(slot);
+            continue;
+        }
+        let record = &records[c.record];
+        if let Entry::Vacant(slot) = fetched.entry(c.record) {
+            let data = match source.bytes(record).await {
+                Ok(data) => match verify_download(record, &data) {
+                    Ok(()) => Some(data),
+                    Err(warning) => {
+                        warnings.push(warning);
+                        None
+                    }
+                },
+                Err(e) => {
+                    warnings.push(format!(
+                        "Failed to download firmware {}: {e}",
+                        record.file_name
+                    ));
+                    None
+                }
+            };
+            slot.insert(data);
+        }
+        let Some(Some(data)) = fetched.get(&c.record) else {
+            continue;
+        };
+        if let Err(e) = std::fs::create_dir_all(&target.path) {
+            warnings.push(format!(
+                "Could not create firmware directory {}: {e}",
+                target.path.display()
+            ));
+            done.insert(slot);
+            continue;
+        }
+        match write::write_new_file(&c.stand_in.name, data, &target.path) {
+            Ok(Some(written)) => {
+                installs.push((target.path.clone(), record.file_name.clone(), vec![written]));
+            }
+            Ok(None) => {}
+            Err(msg) => warnings.push(msg),
+        }
+        done.insert(slot);
+    }
 }
 
 #[cfg(test)]
@@ -719,5 +878,268 @@ mod tests {
         let targets = [routed("/naomi", &["naomi"])];
         let applicable = resolve_targets("naomi.zip", &targets);
         assert!(!should_keep_zip("naomi.zip", &targets, &applicable));
+    }
+
+    // --- stand-ins: a valid BIOS the core does not name ---------------------
+
+    /// Firmware files held in memory, for the install pass.
+    struct MemorySource {
+        files: Vec<(FirmwareRecord, Vec<u8>)>,
+    }
+
+    impl FirmwareSource for MemorySource {
+        async fn records(&self) -> Result<Vec<FirmwareRecord>, String> {
+            Ok(self.files.iter().map(|(r, _)| r.clone()).collect())
+        }
+
+        async fn bytes(&self, record: &FirmwareRecord) -> Result<Vec<u8>, String> {
+            self.files
+                .iter()
+                .find(|(r, _)| r.id == record.id)
+                .map(|(_, d)| d.clone())
+                .ok_or_else(|| "no such file".to_string())
+        }
+    }
+
+    fn md5_hex(data: &[u8]) -> String {
+        Md5::digest(data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// A server record for `name` with fake bytes: the size and MD5 are the
+    /// fake bytes', so the file is a group member by its name only.
+    fn fake_bios(id: i64, name: &str) -> (FirmwareRecord, Vec<u8>) {
+        let data = format!("FAKE-BIOS-{name}-not-real").into_bytes();
+        let record = FirmwareRecord {
+            id,
+            file_name: name.into(),
+            file_size_bytes: data.len() as u64,
+            md5_hash: md5_hex(&data),
+            missing_from_fs: false,
+        };
+        (record, data)
+    }
+
+    /// The user's RomM: four PS1 BIOS files no Beetle PSX core names.
+    fn psx_server() -> MemorySource {
+        MemorySource {
+            files: vec![
+                fake_bios(1, "scph7001.bin"),
+                fake_bios(2, "scph7002.bin"),
+                fake_bios(3, "scph7003.bin"),
+                fake_bios(4, "scph7502.bin"),
+            ],
+        }
+    }
+
+    /// RetroArch's system folder for `mednafen_psx_hw`.
+    fn beetle_target(dir: &Path) -> FirmwareTarget {
+        FirmwareTarget {
+            path: dir.to_path_buf(),
+            keywords: Some(vec![
+                "scph5500.bin".into(),
+                "scph5501.bin".into(),
+                "scph5502.bin".into(),
+            ]),
+        }
+    }
+
+    fn fake_bytes(name: &str) -> Vec<u8> {
+        format!("FAKE-BIOS-{name}-not-real").into_bytes()
+    }
+
+    #[test]
+    fn stand_in_targets_skip_plain_and_name_matched_targets() {
+        let files = known::known_files();
+        let targets = [
+            plain("/duckstation"),
+            beetle_target(Path::new("/system")),
+            routed("/other", &["scph7001.bin"]),
+        ];
+        let found = stand_in_targets("scph7001.bin", "", &targets, files);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 1);
+        assert_eq!(found[0].1.name, "scph5501.bin");
+        // The Beetle target names scph5501 itself; a core that names only
+        // scph7001 takes it as that North America name instead.
+        let found = stand_in_targets("scph5501.bin", "", &targets, files);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 2);
+        assert_eq!(found[0].1.name, "scph7001.bin");
+    }
+
+    #[tokio::test]
+    async fn a_core_gets_its_named_bios_from_files_it_does_not_name() {
+        use crate::firmware::local::expected_set;
+        use crate::firmware::manifest::{firmware_available, firmware_installed, FirmwareManifest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let manifest_path = dir.path().join(manifest::MANIFEST_FILE);
+        let targets = [beetle_target(&system)];
+        let source = psx_server();
+        let records = source.records().await.unwrap();
+        let known = known::files_for(known::known_files(), "psx", None);
+
+        // Before: Install has something to put in place, nothing is in, and
+        // the group's BIOS shows as required.
+        let empty = FirmwareManifest::load(&manifest_path);
+        assert!(firmware_available(&records, &targets, &empty));
+        assert!(!firmware_installed(&records, &targets, &empty));
+        let before = expected_set(&known, &records, &targets, &empty);
+        assert!(before.files.iter().any(|f| f.required), "{before:?}");
+
+        let warnings = install_platform_firmware_from(
+            &source,
+            &targets,
+            FirmwareOptions::default(),
+            Some(&manifest_path),
+        )
+        .await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        // scph7003 is the same dump as scph5501, so it wins over scph7001
+        // (listed first); scph7002 and scph7502 are both European, and the
+        // first listed wins. No Japan file: scph5500.bin stays absent.
+        assert_eq!(
+            std::fs::read(system.join("scph5501.bin")).unwrap(),
+            fake_bytes("scph7003.bin")
+        );
+        assert_eq!(
+            std::fs::read(system.join("scph5502.bin")).unwrap(),
+            fake_bytes("scph7002.bin")
+        );
+        assert!(!system.join("scph5500.bin").exists());
+        let mut names: Vec<String> = std::fs::read_dir(&system)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["scph5501.bin", "scph5502.bin"]);
+
+        let manifest = FirmwareManifest::load(&manifest_path);
+        assert!(manifest.installed(&system, "scph7003.bin"));
+        assert!(manifest.installed(&system, "scph7002.bin"));
+        assert!(firmware_installed(&records, &targets, &manifest));
+
+        // The expected set: the core's names, the group satisfied, and no
+        // line for the server files the core does not name.
+        let after = expected_set(&known, &records, &targets, &manifest);
+        assert!(!after.files.iter().any(|f| f.required), "{after:?}");
+        let installed: Vec<&str> = after
+            .files
+            .iter()
+            .filter(|f| f.installed)
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(installed, vec!["scph5501.bin", "scph5502.bin"]);
+        assert!(after.files.iter().all(|f| !f.name.starts_with("scph7")));
+
+        // One file of the core's name is enough for the system.
+        std::fs::remove_file(system.join("scph5502.bin")).unwrap();
+        let one = expected_set(&known, &records, &targets, &manifest);
+        assert!(!one.files.iter().any(|f| f.required), "{one:?}");
+    }
+
+    #[tokio::test]
+    async fn a_stand_in_never_overwrites_a_file_of_the_core_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("scph5501.bin"), b"USER-OWN-FAKE-BIOS").unwrap();
+        let targets = [beetle_target(&system)];
+        let mut source = psx_server();
+        // The server also holds the core's own name: placed by name, before
+        // any stand-in, and never replaced by one.
+        source.files.push(fake_bios(5, "scph5502.bin"));
+        let opts = FirmwareOptions {
+            skip_existing: false,
+            ..Default::default()
+        };
+        let warnings = install_platform_firmware_from(&source, &targets, opts, None).await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            std::fs::read(system.join("scph5501.bin")).unwrap(),
+            b"USER-OWN-FAKE-BIOS"
+        );
+        assert_eq!(
+            std::fs::read(system.join("scph5502.bin")).unwrap(),
+            fake_bytes("scph5502.bin")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stand_in_that_fails_to_verify_passes_to_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let targets = [beetle_target(&system)];
+        let mut source = psx_server();
+        // scph7003 (the preferred dump) arrives corrupted.
+        source.files[2].1 = b"CORRUPTED".to_vec();
+        let warnings =
+            install_platform_firmware_from(&source, &targets, FirmwareOptions::default(), None)
+                .await;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("scph7003.bin"), "{warnings:?}");
+        assert_eq!(
+            std::fs::read(system.join("scph5501.bin")).unwrap(),
+            fake_bytes("scph7001.bin")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plain_target_takes_every_bios_under_its_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let bios = dir.path().join("bios");
+        let manifest_path = dir.path().join(manifest::MANIFEST_FILE);
+        let targets = [FirmwareTarget {
+            path: bios.clone(),
+            keywords: None,
+        }];
+        let warnings = install_platform_firmware_from(
+            &psx_server(),
+            &targets,
+            FirmwareOptions::default(),
+            Some(&manifest_path),
+        )
+        .await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let mut names: Vec<String> = std::fs::read_dir(&bios)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                "scph7001.bin",
+                "scph7002.bin",
+                "scph7003.bin",
+                "scph7502.bin"
+            ]
+        );
+        let manifest = manifest::FirmwareManifest::load(&manifest_path);
+        assert!(manifest.installed(&bios, "scph7001.bin"));
+    }
+
+    #[tokio::test]
+    async fn a_keyword_target_of_name_matched_firmware_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let targets = [FirmwareTarget {
+            path: system.clone(),
+            keywords: Some(vec!["gba_bios.bin".into()]),
+        }];
+        let warnings = install_platform_firmware_from(
+            &psx_server(),
+            &targets,
+            FirmwareOptions::default(),
+            None,
+        )
+        .await;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!system.exists());
     }
 }

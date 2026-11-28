@@ -123,6 +123,43 @@ fn write_raw_bytes(
     Ok(vec![dest.to_path_buf()])
 }
 
+/// Writes `data` as a new file `file_name` in `target_dir`, as-is (never
+/// extracted), and never over an existing file or link: the open fails
+/// instead. Used for a BIOS installed under a name the core accepts
+/// (`install_platform_firmware_from`'s stand-in pass). `Ok` with the path
+/// written; `Err` with the warning text. An existing file is `Ok(None)`.
+pub(crate) fn write_new_file(
+    file_name: &str,
+    data: &[u8],
+    target_dir: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if !is_plain_file_name(file_name) {
+        return Err(invalid_name_warning(file_name, target_dir));
+    }
+    let dest = target_dir.join(file_name);
+    let failed = |e: std::io::Error| {
+        format!(
+            "Failed to write firmware {file_name} to {}: {e}",
+            dest.display()
+        )
+    };
+    let mut file = match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
+        Err(e) => return Err(failed(e)),
+    };
+    if let Err(e) = file.write_all(data) {
+        drop(file);
+        let _ = fs::remove_file(&dest);
+        return Err(failed(e));
+    }
+    Ok(Some(dest))
+}
+
 /// Builds the "Failed to extract firmware archive" warning text — shared by
 /// the `.7z`/`.rar` branch and the `.zip` member-extraction branch, the
 /// only two places that can fail partway through an archive read
