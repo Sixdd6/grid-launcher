@@ -462,7 +462,7 @@ impl ItchApi for RealItch {
         Box::pin(async move {
             let client = match self.butler.client().await {
                 Ok(client) => client,
-                Err(e) => return SavedLogin::Unchecked(butler_error_kind(&e).to_string()),
+                Err(_) => return SavedLogin::Unchecked("butler didn't start".to_string()),
             };
             match client.profile_list().await {
                 Ok(profiles) if !profiles.iter().any(|p| p.id == profile_id) => {
