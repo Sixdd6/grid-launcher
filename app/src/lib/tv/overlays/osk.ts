@@ -25,9 +25,10 @@ export const SYMBOLS_KEY = '@';
 export const SPACE = ' ';
 export const BACK = 'BACK';
 export const DONE = 'DONE';
-/** LB / RB: the caret moves. */
-export const CARET_LEFT = 'L';
-export const CARET_RIGHT = 'R';
+/** LB / RB: the caret moves. Not one character long, so a capital L or R
+ *  (Shift, or a physical keyboard) still types itself. */
+export const CARET_LEFT = 'CARET_LEFT';
+export const CARET_RIGHT = 'CARET_RIGHT';
 /** R3 or Ctrl+V: the clipboard's text goes in at the caret (user decision
  *  2026-11-11: no on-screen key; the hint bar shows R3 Paste). The caller
  *  reads the clipboard. */

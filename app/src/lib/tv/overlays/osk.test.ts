@@ -22,6 +22,13 @@ describe('typing', () => {
     expect(k).toMatchObject({ value: 'bc', caret: 0 });
   });
 
+  it('a capital L or R types itself; only LB / RB move the caret', () => {
+    const k = typeAll(oskOpen('', false), ['F', 'L', 'R', 'x']);
+    expect(k).toMatchObject({ value: 'FLRx', caret: 4 });
+    expect(physicalKey(k, { key: 'R' })).toEqual({ type: 'R' });
+    expect(typeAll(k, [physicalKey(k, { key: 'L' })!.type]).value).toBe('FLRxL');
+  });
+
   it('keeps the caret inside the value (LB / RB)', () => {
     let k = oskOpen('ab', false);
     expect(k.caret).toBe(2);
