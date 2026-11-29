@@ -58,6 +58,10 @@ python3 -I docs/design/prototype/applayout.py docs/design/system/components
 - `railfold.js`, `railfold.css` (RommStorefront) and `tvrailfold.js`, `tvrailfold.css`
   (TVRommStorefront) — the Library rail's folding, remembered storefront groups, each in
   its own panel (2026-11-16); both cards share the state in localStorage `grid.railClosed`.
+- `itch.js`, `itch.css` — itch.io as a game store on the desktop (2026-11-29): the
+  ItchStore card, written by `applayout.py` on top of RommStorefront. `tvitch.js`,
+  `tvitch.css` — the same in TV mode: the TVItchStore card, written by `tvmode.py` on
+  top of TVRommStorefront. Each card's `README.md` has the inventory checklist.
 - `glyphs/` — the controller button glyphs the TV mode card inlines (Kenney Input
   Prompts, CC0; `map.json` assigns them, `License.txt` is the pack's license).
 - `icons.json` — icon paths: the app's (`app/src/lib/icons.ts`) plus proposed ones.

@@ -1,0 +1,7 @@
+/* itch.io in TV mode (tvitch.js): the waiting-for-the-browser screen. */
+.tit-wait .box { width: 46rem; }
+.tit-wait .box > .smono { margin: 0 auto .8rem; }
+.tit-wait h1 { margin: 0 0 .8rem; font-size: 1.9rem; color: var(--text-h); }
+.tit-wait p { margin: 0 auto .7rem; max-width: 38rem; color: var(--text); font-size: 1.1rem; line-height: 1.45; }
+.tit-wait p.note { color: var(--text-muted); font-size: 1rem; }
+.tit-wait .tit-spin { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--text-h); font-weight: 600; }

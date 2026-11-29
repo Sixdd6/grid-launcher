@@ -80,3 +80,19 @@ TVR = sub(TVR, 'openStart();\nhero(byId(1));', 'sBoot(); rBoot(); hero(byId(1));
 d = os.path.join(gen.OUT, 'TVRommStorefront')
 os.makedirs(d, exist_ok=True)
 open(os.path.join(d, 'preview.html'), 'w').write(TVR)
+
+# itch.io in TV mode (docs/stores-itch-plan.md, Phase 4): the TV RomM storefront card plus
+# tvitch.js / tvitch.css. An itch.io group in the Library, Settings › Game stores ›
+# itch.io (browser sign-in with the waiting screen, the API key with the on-screen
+# keyboard), the Build choice and the game page. Opens on Library › itch.io › Available.
+IT_CSS = open(os.path.join(HERE, 'tvitch.css')).read()
+IT_JS = open(os.path.join(HERE, 'tvitch.js')).read()
+TVI = TVR
+TVI = sub(TVI, 'subtitle="TV mode with RomM as an optional storefront: the welcome, the RomM group in the Library, RomM in Settings › Game stores, and Systems without RomM.', 'subtitle="TV mode with itch.io: the itch.io group in the Library, signing in through the browser or with an API key in Settings › Game stores › itch.io, and the Build choice.')
+TVI = sub(TVI, '<title>TV mode: RomM storefront</title>', '<title>TV mode: itch.io</title>')
+TVI = sub(TVI, '\n</style></head>', '\n' + IT_CSS + '\n</style></head>')
+TVI = sub(TVI, '/* ------------------------------------------------------------------ start */', IT_JS + '\n/* ------------------------------------------------------------------ start */')
+TVI = sub(TVI, 'sBoot(); rBoot(); hero(byId(1));', 'sBoot(); titBoot(); hero(byId(1));')
+d = os.path.join(gen.OUT, 'TVItchStore')
+os.makedirs(d, exist_ok=True)
+open(os.path.join(d, 'preview.html'), 'w').write(TVI)
