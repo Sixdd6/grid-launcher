@@ -9,9 +9,15 @@ follows it.
   Redirect `http://127.0.0.1:41275/itch/callback` (the URI registered on itch.io); when that port is
   busy or the browser step fails, the user pastes a code (`urn:ietf:wg:oauth:2.0:oob`). A pasted itch
   API key is a further fallback. Scopes: `profile:me profile:owned` (plus `game:view:uploads` if
-  needed). itch tokens don't expire and have no refresh token. The token lives in the keyring; Disconnect
-  revokes it (best effort). The client ID is public; `ITCH_CLIENT_ID` is a placeholder until the
-  maintainer registers the app, and the build offers only the API-key path until then.
+  needed). itch tokens don't expire and have no refresh token. butler does the code exchange
+  (`Profile.LoginWithOAuthCode`) and keeps the credential in its own `butler.db` (decision 2026-11-28,
+  below), so GRID never holds the OAuth token; a pasted API key goes straight to `Profile.LoginWithAPIKey`.
+  Disconnect calls `Profile.Forget` and deletes `<data_dir>/stores/itch/`. `ITCH_CLIENT_ID` is
+  `5c627be71bdcab532d6ff92fe96b98b9` (public; registered by the maintainer 2026-11-28).
+- **Credential storage (2026-11-28):** the store-token exception in AGENTS.md extends to butler: its
+  credential lives only in `<data_dir>/stores/itch/butler.db` (0700 folder, 0600 files), butler's stdout,
+  stderr and JSON-RPC traffic are never logged or forwarded, and Disconnect deletes the folder. AGENTS.md
+  and `scripts/check_secret_hygiene.sh` are updated in Phase 5. Fixtures use `FAKE-STORE-TOKEN-not-real`.
 - **Installs:** itch's official butler (MIT), run as butlerd (JSON-RPC over TCP), downloaded as a
   managed tool from broth (pinned version, sha256). Its db and logs live in `<data_dir>/stores/itch/`
   (0700 folder, 0600 files, deleted on Disconnect). butlerd output is never logged or forwarded; its
@@ -52,3 +58,72 @@ follows it.
   via_installer, prefix?, launch_target {path, args?}, install_dir, version_label`.
 - Generic `store_*` IPC commands with `source: "itch"`; a new connection sub-state
   `waitingForBrowser { canPaste }`.
+
+## Spike results (Phase 0, 2026-11-28)
+
+Sources: `itchio/butler` at a1ede3a (2026-11-24), mainly `docs/launcher-integration.md` (itch's guide for
+third-party launchers) and `butlerd/types.go`; `itchio/hush`, `go-itchio`, `dash`, `boar`; broth live.
+
+**What changed against the decisions above**
+
+- **butler runs no Windows installers on any OS.** hush has only two installer types, `archive` (zip, 7z,
+  rar, tar.*) and `naked`. A setup `.exe` (NSIS, Inno) or `.msi` is copied unchanged into the install folder.
+  So GRID runs it in the Proton prefix (or natively on Windows) with the offline-installer path, then finds
+  the game itself. This is the same path on Windows and Linux.
+- **`Launch.GetTargets {caveId}` returns targets without launching.** Each target is
+  `{action, host{runtime, wrapper?}, strategy{strategy: native|html|url|shell|runtime, fullTargetPath,
+  candidate{path, flavor, arch, ...}}}`, in host preference order. butler computes it live from the folder
+  and `.itch.toml`; nothing is stored on disk. On Linux, Windows targets come back only when `wine` is on
+  PATH, so GRID also needs its own scan (the GOG/offline exe finder) for Windows builds.
+- **butler.db holds the itch credential in plain text.** `Profile.LoginWithAPIKey` and
+  `Profile.LoginWithOAuthCode` store it in the `--dbpath` SQLite file, and later runs use
+  `Profile.UseSavedLogin`.
+
+**butlerd protocol**
+
+- Start: `butler daemon --json --transport tcp --keep-alive --dbpath <dir>/butler.db --address https://itch.io
+  --user-agent "GRID/<ver>" --destiny-pid <grid pid>`. Read stdout lines until
+  `{"type":"butlerd/listen-notification","secret":"…","tcp":{"address":"127.0.0.1:PORT"}}` (other lines,
+  `{"type":"log"}`, may come first; never log any of them). Connect, then `Meta.Authenticate {secret}`.
+  Framing: JSON-RPC 2.0, one object per `\n`-terminated line, both ways. Stop with `Meta.Shutdown`.
+- butler writes its 7-zip libraries next to its own executable when they are missing; ship them in the tool
+  folder (the broth zip has them) or set `BUTLER_NO_DEPS=1`.
+- Login: `Profile.LoginWithOAuthCode {code, codeVerifier, redirectUri, clientId}` (PKCE; butler does the token
+  exchange) or `Profile.LoginWithAPIKey {apiKey}`; both return `{profile{id, user}}`. Later runs:
+  `Profile.List` then `Profile.UseSavedLogin {profileId}` (5 s timeout). Disconnect: `Profile.Forget`.
+- Locations: `Install.Locations.List` / `Add {path}` (result null when the path exists). Folders are
+  `<location>/<url-slug>/`.
+- Library: `Fetch.ProfileOwnedKeys {profileId, limit, cursor, fresh}` gives `DownloadKey{id, gameId, game}`;
+  `Game{id, url, title, type: default|flash|unity|java|html, classification, coverUrl, stillCoverUrl,
+  platforms{windows,linux,osx}}`. Hide `type` html/flash and classification other than game/tool.
+  Installed state: `Fetch.Caves`.
+- Uploads: `Install.GetUploads {gameId, profileId}` gives `{uploads, incompatibleUploads}` (use it to offer a
+  Windows upload on Linux). `Upload{id, filename, displayName, size, channelName, buildId, type, platforms}`.
+- Install: `Install.Queue {game, upload, build, installLocationId, reason: "install", profileId}` (always pass
+  `upload`, so `PickUpload` never fires) → `{id, caveId, installFolder, stagingFolder}`; then
+  `Install.Perform {id, stagingFolder}` with notifications `TaskStarted`, `Progress {progress 0..1, eta, bps}`,
+  `TaskSucceeded`. `Install.Cancel {id}`. Optional `Install.PlanUpload` for disk space.
+- Update: `CheckUpdate {caveIds}` → `{updates[{caveId, choices[{upload, build}]}]}`; apply with
+  `Install.Queue {caveId, reason: "update", upload, build}` + `Install.Perform`.
+- Uninstall: `Uninstall.Perform {caveId}`.
+- Server-to-client requests: none during Perform, Uninstall or CheckUpdate; only `PickUpload` during Queue
+  (avoided) and the Launch dialogs (not used). Answer any server request with a JSON-RPC error so nothing
+  hangs.
+
+**broth (managed tool)**
+
+- Latest stable: 15.32.0 for linux-amd64, linux-arm64, windows-amd64 (`/butler/<os>-<arch>/LATEST`);
+  windows-arm64 is 404. Archive: `https://broth.itch.zone/butler/<os>-<arch>/<version>/archive/default`
+  (307 to a signed URL), a zip with `butler` + `7z.so` + `libc7zip.so` (`.dll` on Windows).
+- broth publishes no SHA-256. GRID pins sha256 and size computed from the downloaded zips (2026-11-28), as
+  for legendary and nile:
+
+  | asset | size | sha256 |
+  |---|---|---|
+  | linux-amd64 | 10734695 | `2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5` |
+  | linux-arm64 | 9894472 | `4f2da37785fd9cbc15052427490e4e4f5cd735a019f21554d6273fa9a3490152` |
+  | windows-amd64 | 10857018 | `5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878` |
+
+  The Linux zips hold `butler`, `7z.so`, `libc7zip.so`; Windows holds `butler.exe`, `7z.dll`, `c7zip.dll`.
+  The Linux binary is dynamically linked and needs glibc 2.29. `StoreTool` needs an archive variant: download, verify, extract into the tool folder.
+- License: MIT (keep the notice). The 7-zip libraries are LGPL + unRAR, as for the bundled 7-Zip.
