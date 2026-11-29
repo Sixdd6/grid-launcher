@@ -61,6 +61,7 @@ use grid_core::stores::itch::install::{
 };
 use grid_core::stores::itch::launch::{Host, TargetPlatform};
 use grid_core::stores::itch::list::{self, ItchGame};
+use grid_core::stores::itch::relink::{self, Relink};
 use grid_core::stores::itch::types::{Game, Profile, Upload};
 use grid_core::stores::itch::update::{self, ItchUpdate};
 use grid_core::stores::itch::{ItchMeta, ITCH_CLIENT_ID, ITCH_FOLDER, ITCH_REDIRECT_URI};
@@ -334,6 +335,15 @@ pub trait ItchApi: Send + Sync {
     ) -> BoxFut<'_, Result<Vec<ItchUpdate>, StoreError>>;
     /// The running daemon's connection (started when needed), for a job.
     fn client(&self) -> BoxFut<'_, Result<Client, StoreError>>;
+    /// The relinks for itch rows whose cave butler doesn't know: the
+    /// install locations registered (GRID's itch folder `root` and the
+    /// rows' parents), `Install.Locations.Scan` run when needed, and the
+    /// rows matched to butler's caves (`relink::restore`).
+    fn relink(
+        &self,
+        root: PathBuf,
+        rows: Vec<InstalledGame>,
+    ) -> BoxFut<'_, Result<Vec<Relink>, StoreError>>;
     /// Disconnect: `Profile.Forget` (best effort), `Meta.Shutdown`, then the
     /// butler folder (its database with the credential, and butler).
     fn disconnect(&self, profile_id: i64) -> BoxFut<'_, io::Result<()>>;
@@ -487,6 +497,16 @@ impl ItchApi for RealItch {
     }
     fn client(&self) -> BoxFut<'_, Result<Client, StoreError>> {
         Box::pin(self.butler.client())
+    }
+    fn relink(
+        &self,
+        root: PathBuf,
+        rows: Vec<InstalledGame>,
+    ) -> BoxFut<'_, Result<Vec<Relink>, StoreError>> {
+        Box::pin(async move {
+            let client = self.butler.client().await?;
+            Ok(relink::restore(&client, &root, &rows).await?)
+        })
     }
     fn disconnect(&self, profile_id: i64) -> BoxFut<'_, io::Result<()>> {
         Box::pin(async move {
@@ -721,7 +741,54 @@ impl ItchStore {
         };
         self.changed();
         if refresh {
+            self.relink_caves().await;
             self.refresh_owned(false).await;
+        }
+    }
+
+    /// After a sign-in or a working saved login: points every itch row whose
+    /// cave butler doesn't know (butler.db was deleted on Disconnect, or
+    /// lost) at butler's cave for the same game and folder, rebuilding the
+    /// caves from the install folders' receipts first when needed
+    /// ([`ItchApi::relink`]). Only the rows' `store_meta` changes. Best
+    /// effort and quiet: a failure is one log line without butler's words,
+    /// and a row that matches nothing keeps launching and uninstalling as
+    /// before.
+    async fn relink_caves(&self) {
+        let Some(registry) = self.registry() else {
+            return;
+        };
+        let rows = self.installed_rows();
+        if !relink::needs_rescan(&rows, &[]) {
+            return;
+        }
+        let root = PathBuf::from(self.install_base_dir());
+        let relinks = match self.api.relink(root, rows).await {
+            Ok(relinks) => relinks,
+            Err(_) => {
+                tracing::info!("stores: itch.io games not re-linked to butler's installs");
+                return;
+            }
+        };
+        let mut count = 0usize;
+        for relink in &relinks {
+            let Ok(Some(mut row)) = registry.find_store(StoreKind::Itch, &relink.store_id) else {
+                continue;
+            };
+            let mut meta = ItchMeta::from_json(&row.store_meta);
+            if !relink::apply(&mut meta, relink) {
+                continue;
+            }
+            row.store_meta = meta.to_json();
+            if registry.upsert_store(&row).is_ok() {
+                count += 1;
+            }
+        }
+        if count > 0 {
+            tracing::info!(
+                count,
+                "stores: itch.io games re-linked to butler's installs"
+            );
         }
     }
 
@@ -901,6 +968,7 @@ impl ItchStore {
         }
         let result = self.api.login_oauth(code, verifier).await;
         if self.signed_in(result).is_ok() {
+            self.relink_caves().await;
             self.refresh_owned(true).await;
             after(self.clone());
         }
@@ -934,6 +1002,8 @@ impl ItchStore {
         self.changed();
         let result = self.api.login_api_key(key).await;
         self.signed_in(result)?;
+        // Before the caller's update check, which needs the caves.
+        self.relink_caves().await;
         let this = self.clone();
         tokio::spawn(async move { this.refresh_owned(true).await });
         Ok(())
@@ -2397,6 +2467,10 @@ mod tests {
         disconnects: Mutex<Vec<i64>>,
         disconnect_error: Mutex<Option<io::ErrorKind>>,
         shutdowns: Mutex<u32>,
+        /// What `relink` answers (default: nothing to relink).
+        relinks: Mutex<Option<Result<Vec<Relink>, &'static str>>>,
+        /// Each `relink` call: the itch folder and the rows' store ids.
+        relink_calls: Mutex<Vec<(PathBuf, Vec<String>)>>,
     }
 
     fn err_of(text: &str) -> StoreError {
@@ -2517,6 +2591,23 @@ mod tests {
         }
         fn client(&self) -> BoxFut<'_, Result<Client, StoreError>> {
             Box::pin(async { Err(StoreError::ToolMissing("butler")) })
+        }
+        fn relink(
+            &self,
+            root: PathBuf,
+            rows: Vec<InstalledGame>,
+        ) -> BoxFut<'_, Result<Vec<Relink>, StoreError>> {
+            self.relink_calls
+                .lock()
+                .unwrap()
+                .push((root, rows.iter().map(|r| r.store_id.clone()).collect()));
+            let result = self
+                .relinks
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(Ok(Vec::new()));
+            Box::pin(async move { result.map_err(err_of) })
         }
         fn disconnect(&self, profile_id: i64) -> BoxFut<'_, io::Result<()>> {
             self.disconnects.lock().unwrap().push(profile_id);
@@ -2871,6 +2962,10 @@ mod tests {
         *h.fake.callback.lock().unwrap() = Some(callback);
         *h.fake.oauth.lock().unwrap() = Some(Ok(account()));
         *h.fake.owned.lock().unwrap() = Some(Ok(three()));
+        h.registry()
+            .upsert_store(&installed_row("48", "linux"))
+            .unwrap();
+        *h.fake.relinks.lock().unwrap() = Some(Ok(vec![relink_to("48", "cave-48", "cave-new-48")]));
         let after_ran = Arc::new(Mutex::new(false));
         let flag = after_ran.clone();
         h.service
@@ -2898,6 +2993,9 @@ mod tests {
             .unwrap();
         until(|| *after_ran.lock().unwrap()).await;
         assert_eq!(*h.fake.oauth_verified.lock().unwrap(), [true]);
+        // butler's caves were rebuilt and the row re-linked before the
+        // update check (`after`) ran.
+        assert_eq!(cave_of(&h, "48").cave_id, "cave-new-48");
         let card = h.service.status();
         assert_eq!(card.connection, StoreConnection::Connected);
         assert_eq!(card.username, "frogdev");
@@ -3158,6 +3256,98 @@ mod tests {
             filesize_bytes: 1000,
             ..Default::default()
         }
+    }
+
+    fn relink_to(store_id: &str, from: &str, to: &str) -> Relink {
+        Relink {
+            store_id: store_id.into(),
+            from_cave: from.into(),
+            cave_id: to.into(),
+            upload_id: Some(101),
+            build_id: Some(9001),
+        }
+    }
+
+    fn cave_of(h: &Harness, store_id: &str) -> ItchMeta {
+        let row = h
+            .registry()
+            .find_store(StoreKind::Itch, store_id)
+            .unwrap()
+            .unwrap();
+        ItchMeta::from_json(&row.store_meta)
+    }
+
+    #[tokio::test]
+    async fn an_api_key_sign_in_relinks_rows_to_butlers_new_caves() {
+        let h = harness();
+        h.registry()
+            .upsert_store(&installed_row("48", "linux"))
+            .unwrap();
+        h.registry()
+            .upsert_store(&installed_row("49", "linux"))
+            .unwrap();
+        *h.fake.tool.lock().unwrap() = true;
+        *h.fake.key.lock().unwrap() = Some(Ok(account()));
+        // Row 48 matched a rebuilt cave; row 49 matched nothing; a relink
+        // planned from a cave the row no longer has is ignored.
+        *h.fake.relinks.lock().unwrap() = Some(Ok(vec![
+            relink_to("48", "cave-48", "cave-new-48"),
+            relink_to("49", "cave-other", "cave-new-49"),
+        ]));
+        h.service.login_api_key(FAKE).await.unwrap();
+        let calls = h.fake.relink_calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, PathBuf::from(h.service.install_base_dir()));
+        let mut ids = calls[0].1.clone();
+        ids.sort();
+        assert_eq!(ids, ["48", "49"]);
+        let meta = cave_of(&h, "48");
+        assert_eq!(meta.cave_id, "cave-new-48");
+        assert_eq!(meta.upload_id, 101);
+        assert_eq!(meta.build_id, Some(9001));
+        assert_eq!(meta.install_dir, "/games/itch.io/48");
+        assert_eq!(cave_of(&h, "49").cave_id, "cave-49");
+        // The rest of the row is untouched.
+        let row = h
+            .registry()
+            .find_store(StoreKind::Itch, "48")
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.title, "Frog Quest");
+        assert_eq!(row.filesize_bytes, 1000);
+    }
+
+    #[tokio::test]
+    async fn a_working_saved_login_relinks_and_a_failed_relink_is_quiet() {
+        let h = harness();
+        h.registry()
+            .upsert_store(&installed_row("48", "linux"))
+            .unwrap();
+        h.connect_config();
+        *h.fake.tool.lock().unwrap() = true;
+        *h.fake.saved.lock().unwrap() = Some(SavedLogin::Valid(account()));
+        *h.fake.relinks.lock().unwrap() = Some(Ok(vec![relink_to("48", "cave-48", "cave-new-48")]));
+        h.service.load();
+        h.service.check_login().await;
+        assert_eq!(cave_of(&h, "48").cave_id, "cave-new-48");
+        assert_eq!(h.service.status().owned, OwnedState::Ready);
+
+        // A relink that fails never breaks the sign-in.
+        *h.fake.key.lock().unwrap() = Some(Ok(account()));
+        *h.fake.relinks.lock().unwrap() = Some(Err("butler fell over"));
+        h.service.login_api_key(FAKE).await.unwrap();
+        assert_eq!(h.service.status().connection, StoreConnection::Connected);
+        assert_eq!(cave_of(&h, "48").cave_id, "cave-new-48");
+        assert_eq!(h.fake.relink_calls.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn no_itch_rows_means_no_relink() {
+        let h = harness();
+        *h.fake.tool.lock().unwrap() = true;
+        *h.fake.key.lock().unwrap() = Some(Ok(account()));
+        h.service.login_api_key(FAKE).await.unwrap();
+        assert!(h.fake.relink_calls.lock().unwrap().is_empty());
     }
 
     #[test]

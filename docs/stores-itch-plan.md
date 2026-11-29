@@ -115,6 +115,13 @@ third-party launchers) and `butlerd/types.go`; `itchio/hush`, `go-itchio`, `dash
 - Server-to-client requests: none during Perform, Uninstall or CheckUpdate; only `PickUpload` during Queue
   (avoided) and the Launch dialogs (not used). Answer any server request with a JSON-RPC error so nothing
   hangs.
+- Lost caves (2026-11-29): Disconnect deletes `butler.db`, caves included. After a sign-in or a working
+  saved login GRID registers its itch folder (and the parents of rows butler has no cave for), runs
+  `Install.Locations.Scan {}` (no `legacyMarketPath`; it reads only `<location>/<folder>/.itch/receipt.json.gz`
+  in registered locations and gives the new caves new ids), answers its one server request
+  `Install.Locations.Scan.ConfirmImport {numItems}` with `{confirm: true}` (the only request GRID answers;
+  `Install.Locations.Scan.Yield {game}` notifies each find), then re-links rows to caves by game id and
+  install folder (`itch/relink.rs`).
 
 **broth (managed tool)**
 

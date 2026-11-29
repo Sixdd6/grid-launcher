@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   parseArgs, slugOf, CLIENT_ID, CODE_API, CODE_CANCELLED, CODE_METHOD_NOT_FOUND, CODE_NO_SUCH_PROFILE,
-  FAKE_TOKEN, GOOD_CODE, REDIRECT_URI,
+  FAKE_TOKEN, GOOD_CODE, REDIRECT_URI, readReceipt,
 } from "./butler.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +63,9 @@ async function connect(address) {
   const pending = new Map();
   const notifications = [];
   const order = [];
+  /** Server requests seen, and what to answer them (method → result; else -32601). */
+  const requests = [];
+  const answers = {};
   let nextId = 1;
   let buf = "";
   socket.setEncoding("utf8");
@@ -72,6 +75,15 @@ async function connect(address) {
     while ((nl = buf.indexOf("\n")) >= 0) {
       const msg = JSON.parse(buf.slice(0, nl));
       buf = buf.slice(nl + 1);
+      if (msg.method && msg.id !== undefined && msg.id !== null) {
+        requests.push(msg);
+        order.push(`q:${msg.method}`);
+        const answer = Object.hasOwn(answers, msg.method)
+          ? { result: answers[msg.method] }
+          : { error: { code: CODE_METHOD_NOT_FOUND, message: "not answered" } };
+        socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...answer })}\n`);
+        continue;
+      }
       if (msg.method) { notifications.push(msg); order.push(`n:${msg.method}`); continue; }
       order.push(`r:${msg.id}`);
       const p = pending.get(msg.id);
@@ -93,7 +105,7 @@ async function connect(address) {
     }
     return msg.result;
   };
-  return { socket, call, raw, notifications, order, close: () => socket.destroy() };
+  return { socket, call, raw, notifications, order, requests, answers, close: () => socket.destroy() };
 }
 
 /** Starts, connects, authenticates. */
@@ -401,6 +413,68 @@ test("Uninstall.Perform removes the folder and forgets the cave", async () => {
     assert.deepEqual(await s.c.call("Uninstall.Perform", { caveId: q.caveId }), {});
     assert.equal(existsSync(q.installFolder), false);
     assert.deepEqual((await s.c.call("Fetch.Caves", {})).items, []);
+  } finally {
+    await stop(s);
+  }
+});
+
+test("installs write a receipt; Install.Locations.Scan rebuilds lost caves from it", async () => {
+  const dir = fresh();
+  const first = await signedIn(dir);
+  let lantern;
+  let brine;
+  try {
+    lantern = await install(first, LANTERN);
+    brine = await install(first, BRINE);
+    const receipt = readReceipt(lantern.installFolder);
+    assert.equal(receipt.game.id, LANTERN);
+    assert.equal(receipt.upload.id, lantern.upload.id);
+    assert.ok(receipt.files.includes("lantern-drift.x86_64"));
+    assert.equal(readReceipt(brine.installFolder).installerName, "naked");
+  } finally {
+    await stop(first);
+  }
+  // Disconnect deletes butler's folder, db included.
+  rmSync(path.dirname(db(dir)), { recursive: true, force: true });
+  // A receipt outside every install location is never read.
+  const stray = path.join(dir, "elsewhere", "lantern-drift");
+  mkdirSync(path.join(stray, ".itch"), { recursive: true });
+  writeFileSync(path.join(stray, ".itch", "receipt.json.gz"), readFileSync(path.join(lantern.installFolder, ".itch", "receipt.json.gz")));
+
+  const s = await signedIn(dir);
+  try {
+    assert.deepEqual((await s.c.call("Fetch.Caves", {})).items, []);
+    // Unanswered, ConfirmImport fails the scan and nothing is imported.
+    const refused = await s.c.call("Install.Locations.Scan", {}).catch((e) => e);
+    assert.equal(refused.code, CODE_METHOD_NOT_FOUND);
+    assert.deepEqual((await s.c.call("Fetch.Caves", {})).items, []);
+
+    s.c.answers["Install.Locations.Scan.ConfirmImport"] = { confirm: true };
+    s.c.notifications.length = 0;
+    const res = await s.c.call("Install.Locations.Scan", {});
+    assert.deepEqual(res, { numFoundItems: 2, numImportedItems: 2 });
+    const confirm = s.c.requests.at(-1);
+    assert.equal(confirm.method, "Install.Locations.Scan.ConfirmImport");
+    assert.deepEqual(confirm.params, { numItems: 2 });
+    const yields = s.c.notifications.filter((n) => n.method === "Install.Locations.Scan.Yield").map((n) => n.params.game.id);
+    assert.deepEqual(yields.sort(), [LANTERN, BRINE].sort());
+
+    const caves = (await s.c.call("Fetch.Caves", {})).items;
+    assert.equal(caves.length, 2);
+    const back = caves.find((c) => c.game.id === LANTERN);
+    assert.notEqual(back.id, lantern.caveId, "a rebuilt cave has a new id");
+    assert.equal(back.installInfo.installFolder, lantern.installFolder);
+    assert.equal(back.installInfo.installLocation, s.location.id);
+    assert.equal(back.upload.id, lantern.upload.id);
+    // Updates work again on the rebuilt cave.
+    const { updates } = await s.c.call("CheckUpdate", { caveIds: [back.id] });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].caveId, back.id);
+
+    // A second scan finds nothing new and asks nothing.
+    const asked = s.c.requests.length;
+    assert.deepEqual(await s.c.call("Install.Locations.Scan", {}), { numFoundItems: 0, numImportedItems: 0 });
+    assert.equal(s.c.requests.length, asked);
   } finally {
     await stop(s);
   }
