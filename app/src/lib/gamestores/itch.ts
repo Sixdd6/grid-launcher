@@ -215,7 +215,7 @@ export function itchHiddenChip(status: StoreStatus): { text: string; title: stri
 /** The inline Disconnect confirm. */
 export function itchDisconnectConfirm(status: StoreStatus): { bold: string; rest: string } {
   const n = status.installed_count;
-  const stay = n > 0 ? ` The ${plural(n, 'installed game')} stay and still play; they can’t install or update until you connect again.` : '';
+  const stay = n > 0 ? ` The ${plural(n, 'installed game')} ${n === 1 ? 'stays' : 'stay'} and still play; they can’t install or update until you connect again.` : '';
   return {
     bold: 'Disconnect itch.io?',
     rest: `GRID signs butler out of itch.io and deletes butler and its files, your itch.io login with them, from this computer.${stay}`,
