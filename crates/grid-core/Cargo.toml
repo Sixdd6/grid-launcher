@@ -12,6 +12,9 @@ directories = "6.0.0"
 dunce = "1"
 flate2 = "1.1.10"
 futures-util = "0.3.34"
+# The itch.io PKCE verifier and state (stores::itch::auth). Already in the
+# tree via tempfile.
+getrandom = "0.4.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 # Reads a GOG Windows installer's (Inno Setup) header and goggame file
 # before it runs (stores::offline; spike 5). Apache-2.0, pure Rust.
@@ -37,7 +40,7 @@ steamlocate = "2.1.1"
 tar = "0.4.46"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 toml = "1.1.8"
 tracing = "0.1.44"
 unrar = "0.5.8"
