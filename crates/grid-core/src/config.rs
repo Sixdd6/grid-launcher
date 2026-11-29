@@ -400,6 +400,9 @@ pub struct StoresConfig {
     /// there.
     #[serde(default, skip_serializing_if = "RommConfig::is_default")]
     pub romm: RommConfig,
+    /// itch.io (`[stores.itch]`). Not written while default, like Epic.
+    #[serde(default, skip_serializing_if = "ItchConfig::is_default")]
+    pub itch: ItchConfig,
 }
 
 /// RomM (`[stores.romm]`). Never a credential: the RomM token or password
@@ -512,6 +515,34 @@ impl AmazonConfig {
     /// Whether nothing differs from the defaults.
     pub fn is_default(&self) -> bool {
         self == &AmazonConfig::default()
+    }
+}
+
+/// itch.io (`[stores.itch]`). Never a credential: butler keeps the itch
+/// login in its own `butler.db` under `<data_dir>/stores/butler/`; GRID
+/// keeps only the profile id (the itch user id) and the username, neither a
+/// secret.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItchConfig {
+    /// The user connected itch.io (butler's saved login decides whether it
+    /// still works).
+    #[serde(default)]
+    pub connected: bool,
+    /// The itch.io username, for Settings. Not a secret.
+    #[serde(default)]
+    pub username: String,
+    /// butler's profile id for the saved login (the itch user id).
+    #[serde(default)]
+    pub profile_id: i64,
+    /// Where itch.io games install; `""` = `<library>/itch.io`.
+    #[serde(default)]
+    pub install_dir: String,
+}
+
+impl ItchConfig {
+    /// Whether nothing differs from the defaults.
+    pub fn is_default(&self) -> bool {
+        self == &ItchConfig::default()
     }
 }
 
@@ -1075,6 +1106,7 @@ mod tests {
                 amazon: AmazonConfig::default(),
                 steam: SteamConfig::default(),
                 romm: RommConfig::default(),
+                itch: ItchConfig::default(),
             },
             ..Default::default()
         };
@@ -1136,6 +1168,30 @@ mod tests {
             !written.to_lowercase().contains("token"),
             "written:\n{written}"
         );
+        assert_eq!(Config::load(&path).unwrap(), cfg);
+
+        let cfg = Config {
+            stores: StoresConfig {
+                itch: ItchConfig {
+                    connected: true,
+                    username: "frogdev".into(),
+                    profile_id: 4242,
+                    install_dir: "/games/itch.io".into(),
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        cfg.save(&path).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains("[stores.itch]"), "written:\n{written}");
+        assert!(!written.contains("amazon"), "written:\n{written}");
+        for word in ["token", "api_key", "secret", "verifier"] {
+            assert!(
+                !written.to_lowercase().contains(word),
+                "{word} in written:\n{written}"
+            );
+        }
         assert_eq!(Config::load(&path).unwrap(), cfg);
 
         let cfg = Config {

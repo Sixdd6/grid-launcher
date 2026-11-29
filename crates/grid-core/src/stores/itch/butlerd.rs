@@ -612,6 +612,13 @@ impl Client {
         }
     }
 
+    /// Whether the connection is gone (butler exited, or the socket
+    /// failed): every call on it fails with [`ButlerdError::Disconnected`],
+    /// so the app starts a new daemon.
+    pub fn is_closed(&self) -> bool {
+        self.shared.state().closed
+    }
+
     /// Sends a request; returns its id and the waiter for its response.
     fn send_request<P: Serialize>(
         &self,
@@ -1723,6 +1730,7 @@ mod tests {
             drop(conn);
         })
         .await;
+        assert!(!client.is_closed());
         let (list, perform) = tokio::join!(
             client.profile_list(),
             client.install_perform("op", "/s", |_| {})
@@ -1733,6 +1741,7 @@ mod tests {
             "{perform:?}"
         );
         server.await.unwrap();
+        assert!(client.is_closed());
         let later = client.profile_list().await;
         assert!(
             matches!(later, Err(ButlerdError::Disconnected)),
