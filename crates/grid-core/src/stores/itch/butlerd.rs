@@ -1587,7 +1587,7 @@ mod tests {
                     "game": {"id":48,"url":"","title":"Frog","shortText":"","type":"default",
                         "classification":"game","coverUrl":"","stillCoverUrl":"",
                         "platforms":{"linux":"all"},"user":null},
-                    "upload": {"id":7,"filename":"frog.zip","displayName":"","size":0,
+                    "upload": {"id":7,"storage":"","host":"","filename":"frog.zip","displayName":"","size":0,
                         "channelName":"","build":null,"buildId":0,"type":"default","demo":false,
                         "preorder":false,"platforms":{}},
                     "profileId": 3,
