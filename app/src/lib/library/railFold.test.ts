@@ -50,8 +50,8 @@ describe('the remembered list', () => {
     expect(withRailGroup([], 'gog', false)).toEqual([]);
   });
 
-  it('knows the six groups by name, in rail order', () => {
-    expect(RAIL_GROUP_IDS.map(railGroupName)).toEqual(['Backup drives', 'Amazon Games', 'Epic Games', 'GOG', 'RomM', 'Steam']);
+  it('knows the seven groups by name, in rail order', () => {
+    expect(RAIL_GROUP_IDS.map(railGroupName)).toEqual(['Backup drives', 'Amazon Games', 'Epic Games', 'GOG', 'itch.io', 'RomM', 'Steam']);
   });
 });
 

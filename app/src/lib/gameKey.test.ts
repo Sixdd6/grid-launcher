@@ -32,10 +32,11 @@ describe('parseGameKey', () => {
     expect(parseGameKey('romm:123')).toEqual({ source: 'romm', romId: 123 });
     expect(parseGameKey('gog:1207664643')).toEqual({ source: 'gog', storeId: '1207664643' });
     expect(parseGameKey('amazon:amzn1.adg:x')).toEqual({ source: 'amazon', storeId: 'amzn1.adg:x' });
+    expect(parseGameKey('itch:48')).toEqual({ source: 'itch', storeId: '48' });
   });
 
   it('refuses anything else', () => {
-    for (const bad of ['', 'romm', 'romm:', 'romm:abc', 'itch:5', ':5', 'gog:', '123']) {
+    for (const bad of ['', 'romm', 'romm:', 'romm:abc', 'humble:5', 'itch:', ':5', 'gog:', '123']) {
       expect(parseGameKey(bad), bad).toBeNull();
     }
   });

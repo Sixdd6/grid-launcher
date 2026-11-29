@@ -11,7 +11,7 @@ import { STORE_ORDER, storeName } from '../gamestores/marks';
 export type RailGroupId = 'drives' | StoreSource | 'romm';
 
 /** Every group GRID draws, in rail order: Backup drives, then the storefronts by name. */
-export const RAIL_GROUP_IDS: readonly RailGroupId[] = ['drives', 'amazon', 'epic', 'gog', 'romm', 'steam'];
+export const RAIL_GROUP_IDS: readonly RailGroupId[] = ['drives', 'amazon', 'epic', 'gog', 'itch', 'romm', 'steam'];
 
 /** A group heading's name, sentence case. */
 export function railGroupName(id: RailGroupId): string {

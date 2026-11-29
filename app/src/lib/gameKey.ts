@@ -6,7 +6,7 @@
 import type { GameSource } from './api';
 
 /** The store sources (every `GameSource` but 'romm'). */
-export const STORE_SOURCES: readonly GameSource[] = ['gog', 'epic', 'amazon', 'steam'];
+export const STORE_SOURCES: readonly GameSource[] = ['gog', 'epic', 'amazon', 'steam', 'itch'];
 
 /** The fields `gameKey` reads from an installed row. */
 export type KeyedRow = {

@@ -5,7 +5,7 @@
 // connected, then Continue. Pure: its words, rows and rules. Where the TV and
 // desktop cards' words differ, desktop's win (decision 17).
 import type { RommStatus, StoreSource, StoreStatus } from '../../api';
-import { storeName } from '../../gamestores/marks';
+import { isEnabledStore, storeName } from '../../gamestores/marks';
 import { STOREFRONT_ORDER, type Storefront } from '../../romm/order';
 import { rommHost, WELCOME_ROMM_ROW } from '../../romm/words';
 import { storeRowPill, storeRowSub } from '../stores/storeWords';
@@ -75,9 +75,9 @@ export function rommLine(status: RommStatus, imported: boolean): string {
   return WELCOME_ROMM_ROW.sub;
 }
 
-/** The five rows in name order: Amazon Games, Epic Games, GOG, RomM, Steam. */
+/** The rows in name order, RomM and the stores this build shows: Amazon Games, Epic Games, GOG, RomM, Steam. */
 export function welcomeRows(romm: RommStatus, stores: (source: StoreSource) => StoreStatus | null, imported: boolean): WelcomeRow[] {
-  return STOREFRONT_ORDER.map((id) => {
+  return STOREFRONT_ORDER.filter((id) => id === 'romm' || isEnabledStore(id)).map((id) => {
     if (id === 'romm') {
       const on = romm.connection === 'connected';
       return { id, name: 'RomM', sub: rommLine(romm, imported), connected: on, a: on ? 'Change' : 'Connect' };

@@ -5,8 +5,11 @@ import type { StoreSource } from '../api';
 
 export type Storefront = 'romm' | StoreSource;
 
-/** Amazon, Epic, GOG, RomM, Steam. */
-export const STOREFRONT_ORDER: readonly Storefront[] = ['amazon', 'epic', 'gog', 'romm', 'steam'];
+/**
+ * Amazon, Epic, GOG, itch.io, RomM, Steam. Every known storefront: a list a
+ * person sees also keeps only `ENABLED_STORES` (itch.io isn't shown yet).
+ */
+export const STOREFRONT_ORDER: readonly Storefront[] = ['amazon', 'epic', 'gog', 'itch', 'romm', 'steam'];
 
 /** A storefront's place in `STOREFRONT_ORDER`; an unknown one sorts last. */
 export function storefrontIndex(source: string): number {

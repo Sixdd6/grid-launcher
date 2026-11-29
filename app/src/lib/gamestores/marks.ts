@@ -2,7 +2,9 @@
 // README, designer decision 3: neutral monogram tiles in a store colour,
 // never a store's logo). Pure and UI-agnostic: the desktop and TV mode both
 // read it. Phase 4 shows all four stores: GOG, Epic Games, Amazon Games and
-// Steam (docs/stores-phase4-plan.md).
+// Steam (docs/stores-phase4-plan.md). itch.io is known here (its mark, caps
+// and tool, docs/stores-itch-plan.md) but not in `ENABLED_STORES` yet, so no
+// screen shows it.
 //
 // What a store can do is a capability here (`storeCaps`), never a
 // `source === 'gog'` check in a view: GOG, Epic and Amazon all have a tool,
@@ -28,12 +30,13 @@ export const STORE_MARKS: Record<StoreSource, StoreMark> = {
   epic: { source: 'epic', name: 'Epic Games', mono: 'E', hue: 'hsl(230 10% 26%)' },
   gog: { source: 'gog', name: 'GOG', mono: 'G', hue: 'hsl(278 45% 42%)' },
   steam: { source: 'steam', name: 'Steam', mono: 'S', hue: 'hsl(210 45% 30%)' },
+  itch: { source: 'itch', name: 'itch.io', mono: 'i', hue: 'hsl(0 75% 52%)' },
 };
 
 /** Every store, alphabetical by name (designer decision 2: the rail's order). */
-export const STORE_ORDER: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'steam'];
+export const STORE_ORDER: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'itch', 'steam'];
 
-/** The stores this build shows (Phase 4: all four). */
+/** The stores this build shows (Phase 4: all four; itch.io not yet). Every store list a person sees goes through it. */
 export const ENABLED_STORES: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'steam'];
 
 export function isEnabledStore(source: string): source is StoreSource {
@@ -61,6 +64,7 @@ const TOOLS: Partial<Record<StoreSource, StoreToolInfo>> = {
   gog: { name: 'gogdl', pkg: 'heroic-gogdl' },
   epic: { name: 'legendary', pkg: 'legendary' },
   amazon: { name: 'nile', pkg: 'nile' },
+  itch: { name: 'butler', pkg: 'butler' },
 };
 
 /** The store's tool, or `null` for Steam (it installs through the Steam client). */
@@ -104,6 +108,8 @@ const CAPS: Record<StoreSource, StoreCaps> = {
   epic: { hasTool: true, hasCloud: true, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: true, readableVersions: true, managedByClient: false },
   amazon: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: false },
   steam: { hasTool: false, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: true },
+  // itch.io v1: butler installs; no cloud saves, drive backups or DLC (docs/stores-itch-plan.md).
+  itch: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: true, managedByClient: false },
 };
 
 export function storeCaps(source: StoreSource): StoreCaps {
@@ -224,6 +230,8 @@ export function noBackupReason(source: StoreSource): string {
       return 'Amazon Games games can’t be backed up: nile installs only from Amazon’s servers.';
     case 'steam':
       return 'Steam games can’t be backed up here. Steam has its own Backup and restore.';
+    case 'itch':
+      return 'itch.io games can’t be backed up yet.';
     default:
       return '';
   }

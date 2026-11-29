@@ -1081,7 +1081,7 @@ export type LaunchDefaults = {
 };
 
 /** Where an installed row came from (registry v11 `source`). */
-export type GameSource = 'romm' | 'gog' | 'epic' | 'amazon' | 'steam';
+export type GameSource = 'romm' | 'gog' | 'epic' | 'amazon' | 'steam' | 'itch';
 
 export type InstalledGame = {
   title: string;
