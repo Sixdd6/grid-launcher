@@ -177,6 +177,111 @@ impl Attempt {
     }
 }
 
+/// Which setup program a Windows installer is: it decides the silent
+/// flags. GOG's installers are all [`InstallerFlavor::Inno`]; itch.io
+/// uploads may be any of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InstallerFlavor {
+    /// Inno Setup: `/VERYSILENT … /DIR=… /LOG=…`.
+    #[default]
+    Inno,
+    /// NSIS: `/S /D=…` (`/D=` last and unquoted: NSIS reads the rest of
+    /// the command line as the folder).
+    Nsis,
+    /// A Windows Installer package, run by `msiexec /i … /qn TARGETDIR=…`.
+    Msi,
+    /// A setup program GRID can't name: it has no silent flags GRID
+    /// trusts, so only its setup window runs (where one may open).
+    Unknown,
+}
+
+/// The program that runs a `.msi` package.
+pub const MSIEXEC: &str = "msiexec";
+
+/// The `msiexec` properties GRID points at the install folder: the root
+/// (`TARGETDIR`) and the folder names packages commonly install to.
+pub const MSI_DIR_PROPERTIES: [&str; 4] = [
+    "TARGETDIR",
+    "INSTALLDIR",
+    "INSTALLFOLDER",
+    "APPLICATIONFOLDER",
+];
+
+impl InstallerFlavor {
+    /// The runs GRID tries, in order: Inno's [`attempts`]; NSIS's silent
+    /// run then its window (it has no milder run); an MSI's quiet run,
+    /// its basic-progress run, then its window; an unknown installer's
+    /// window only. The window run is there only when `wizard_allowed`.
+    pub fn attempts(self, wizard_allowed: bool) -> &'static [Attempt] {
+        match (self, wizard_allowed) {
+            (InstallerFlavor::Inno | InstallerFlavor::Msi, allowed) => attempts(allowed),
+            (InstallerFlavor::Nsis, true) => &[Attempt::Silent, Attempt::Wizard],
+            (InstallerFlavor::Nsis, false) => &[Attempt::Silent],
+            (InstallerFlavor::Unknown, true) => &[Attempt::Wizard],
+            (InstallerFlavor::Unknown, false) => &[],
+        }
+    }
+
+    /// One run's arguments. `setup` is the installer in its own path form
+    /// ([`windows_path`]; only an MSI names it, after `/i`), `dir` the
+    /// install folder and `log` the run's log file, both in that form too.
+    /// NSIS writes no log GRID can ask for, so it gets none.
+    pub fn args(
+        self,
+        attempt: Attempt,
+        setup: &str,
+        dir: &str,
+        log: &str,
+        lang: &str,
+    ) -> Vec<String> {
+        match self {
+            InstallerFlavor::Inno => attempt.args(dir, log, lang),
+            InstallerFlavor::Nsis => {
+                let mut args = Vec::new();
+                if attempt != Attempt::Wizard {
+                    args.push("/S".to_string());
+                }
+                args.push(format!("/D={dir}"));
+                args
+            }
+            InstallerFlavor::Msi => {
+                let mut args = vec!["/i".to_string(), setup.to_string()];
+                match attempt {
+                    Attempt::Silent => args.extend(["/qn".to_string(), "/norestart".to_string()]),
+                    Attempt::Milder => args.extend(["/qb".to_string(), "/norestart".to_string()]),
+                    Attempt::Wizard => {}
+                }
+                args.extend(["/L*V".to_string(), log.to_string()]);
+                args.extend(
+                    MSI_DIR_PROPERTIES
+                        .iter()
+                        .map(|prop| format!("{prop}={dir}")),
+                );
+                args
+            }
+            InstallerFlavor::Unknown => Vec::new(),
+        }
+    }
+
+    /// A run's end in Inno's terms, so [`judge_silent`] and the window's
+    /// exit rules read every flavor alike: an MSI's 3010 and 1641
+    /// (installed, restart wanted) are 0 and its 1602 (cancelled) is 2;
+    /// NSIS's 1 (cancelled) is 2 and its 2 (the script stopped) is 1.
+    pub fn normalize(self, end: RunEnd) -> RunEnd {
+        let RunEnd::Exited(Some(code)) = end else {
+            return end;
+        };
+        let code = match (self, code) {
+            (InstallerFlavor::Msi, 3010 | 1641) => 0,
+            (InstallerFlavor::Msi, 1602) => 2,
+            (InstallerFlavor::Nsis, 1) => 2,
+            (InstallerFlavor::Nsis, 2) => 1,
+            (_, code) => code,
+        };
+        RunEnd::Exited(Some(code))
+    }
+}
+
 /// The log file name of the `n`th run (0-based).
 pub fn log_name(n: usize) -> String {
     if n == 0 {
@@ -323,6 +428,8 @@ pub struct ExeRun<'a> {
     pub prefix: Option<&'a Path>,
     pub compat: &'a str,
     pub lang: &'a str,
+    /// Which setup program it is (its flags); GOG's are all Inno.
+    pub flavor: InstallerFlavor,
     pub wizard_allowed: bool,
     /// The installer's size: the progress total until the folder outgrows it.
     pub expected_bytes: u64,
@@ -330,9 +437,11 @@ pub struct ExeRun<'a> {
     pub watch: Watch,
 }
 
-/// Runs a Windows installer through [`attempts`]: silently, then with the
-/// milder silent flags, then (desktop only) with its setup window. `Ok`
-/// when a run installed; the caller reads the installed `goggame-*.info`.
+/// Runs a Windows installer through its flavor's attempts
+/// ([`InstallerFlavor::attempts`]; for Inno, [`attempts`]): silently, then
+/// with the milder silent flags, then (desktop only) with its setup
+/// window. `Ok` when a run installed; the caller finds what it installed
+/// (GOG: the `goggame-*.info`).
 ///
 /// A silent run that exits non-zero, stalls, or exits 0 with a log that
 /// says it rolled back is followed by the next run. Each run writes its
@@ -350,14 +459,18 @@ pub fn run_exe(run: &ExeRun<'_>, sink: &mut dyn StoreProgressSink) -> Result<(),
     fs::create_dir_all(run.dest)?;
     let logs = log_dir(run.dest)?;
     let dir_arg = windows_path(run.dest, native);
+    let setup_arg = windows_path(run.setup, native);
     let mut reason = InstallerReason::Unknown;
-    for (n, attempt) in attempts(run.wizard_allowed).iter().enumerate() {
+    for (n, attempt) in run.flavor.attempts(run.wizard_allowed).iter().enumerate() {
         let log = logs.path().join(log_name(n));
         let log_arg = windows_path(&log, native);
-        let cmd = command(run, attempt.args(&dir_arg, &log_arg, run.lang))?;
+        let args = run
+            .flavor
+            .args(*attempt, &setup_arg, &dir_arg, &log_arg, run.lang);
+        let cmd = command(run, args)?;
         if *attempt == Attempt::Wizard {
             sink.phase(JobPhase::InstallerWizard);
-            return match run_one(run, &cmd, &log, false, sink)? {
+            return match run.flavor.normalize(run_one(run, &cmd, &log, false, sink)?) {
                 RunEnd::Exited(Some(0)) => Ok(()),
                 RunEnd::Exited(Some(2 | 5)) | RunEnd::Cancelled => Err(LibraryError::Cancelled),
                 RunEnd::Exited(code) => Err(LibraryError::InstallerExit(code.unwrap_or(-1))),
@@ -366,7 +479,7 @@ pub fn run_exe(run: &ExeRun<'_>, sink: &mut dyn StoreProgressSink) -> Result<(),
             };
         }
         sink.phase(JobPhase::InstallerSilent);
-        let end = run_one(run, &cmd, &log, true, sink)?;
+        let end = run.flavor.normalize(run_one(run, &cmd, &log, true, sink)?);
         match judge_silent(end, &inno_log::read(&log)) {
             SilentOutcome::Installed => return Ok(()),
             SilentOutcome::Cancelled => return Err(LibraryError::Cancelled),
@@ -391,8 +504,12 @@ fn log_dir(dest: &Path) -> Result<tempfile::TempDir, LibraryError> {
 }
 
 fn command(run: &ExeRun<'_>, args: Vec<String>) -> Result<InstallerCommand, LibraryError> {
-    let launch = build_installer_command(
-        run.setup,
+    // A `.msi` is not a program: msiexec runs it (`/i <package>` is in
+    // `args`), from the package's folder.
+    let msi = run.flavor == InstallerFlavor::Msi;
+    let program = if msi { Path::new(MSIEXEC) } else { run.setup };
+    let mut launch = build_installer_command(
+        program,
         args,
         run.compat,
         run.prefix,
@@ -400,6 +517,11 @@ fn command(run: &ExeRun<'_>, args: Vec<String>) -> Result<InstallerCommand, Libr
         &which_with_managed_umu,
     )
     .map_err(|error: NativeCommandError| LibraryError::InstallerRefused(error.to_string()))?;
+    if msi {
+        if let Some(parent) = run.setup.parent().filter(|p| !p.as_os_str().is_empty()) {
+            launch.cwd = parent.to_path_buf();
+        }
+    }
     Ok(to_command(launch, run.prefix, run.compat))
 }
 
@@ -878,8 +1000,21 @@ mod tests {
             script: Vec<(Option<i32>, &'static str)>,
             wizard_allowed: bool,
         ) -> (Result<(), LibraryError>, Vec<Vec<String>>, Vec<JobPhase>) {
+            run_flavor(script, wizard_allowed, InstallerFlavor::Inno)
+        }
+
+        fn run_flavor(
+            script: Vec<(Option<i32>, &'static str)>,
+            wizard_allowed: bool,
+            flavor: InstallerFlavor,
+        ) -> (Result<(), LibraryError>, Vec<Vec<String>>, Vec<JobPhase>) {
             let dir = tempfile::tempdir().unwrap();
-            let setup = dir.path().join("setup_quarry_nine.exe");
+            let name = if flavor == InstallerFlavor::Msi {
+                "quarry_nine.msi"
+            } else {
+                "setup_quarry_nine.exe"
+            };
+            let setup = dir.path().join(name);
             fs::write(&setup, b"MZ").unwrap();
             let dest = dir.path().join("GOG").join("Quarry Nine");
             let runs = Runs {
@@ -894,6 +1029,7 @@ mod tests {
                     prefix: None,
                     compat: "wine",
                     lang: "",
+                    flavor,
                     wizard_allowed,
                     expected_bytes: 1,
                     spawner: &runs,
@@ -978,6 +1114,83 @@ mod tests {
             assert!(matches!(result, Err(LibraryError::Cancelled)));
             let (result, _, _) = run_with(vec![(Some(1), ""), (Some(1), ""), (Some(6), "")], true);
             assert!(matches!(result, Err(LibraryError::InstallerExit(6))));
+        }
+
+        #[test]
+        fn nsis_runs_silently_then_opens_its_window() {
+            let (result, argvs, phases) = run_flavor(
+                vec![(Some(2), ""), (Some(0), "")],
+                true,
+                InstallerFlavor::Nsis,
+            );
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(argvs.len(), 2, "no milder run for NSIS");
+            assert_eq!(argvs[0][argvs[0].len() - 2], "/S");
+            let last = argvs[0].last().unwrap();
+            assert!(last.starts_with("/D=Z:\\") && last.ends_with("\\GOG\\Quarry Nine"));
+            assert!(!has(&argvs[1], "/S"));
+            assert_eq!(phases.last(), Some(&JobPhase::InstallerWizard));
+            // TV mode: one silent run, then the plain failure.
+            let (result, argvs, _) = run_flavor(vec![(Some(2), "")], false, InstallerFlavor::Nsis);
+            assert_eq!(argvs.len(), 1);
+            assert!(matches!(
+                result,
+                Err(LibraryError::InstallerSilentFailed { .. })
+            ));
+            // NSIS's 1 in its window is the user's cancel.
+            let (result, _, _) = run_flavor(
+                vec![(Some(2), ""), (Some(1), "")],
+                true,
+                InstallerFlavor::Nsis,
+            );
+            assert!(matches!(result, Err(LibraryError::Cancelled)));
+        }
+
+        #[test]
+        fn an_msi_runs_through_msiexec_and_3010_is_installed() {
+            let (result, argvs, _) =
+                run_flavor(vec![(Some(3010), "")], false, InstallerFlavor::Msi);
+            assert!(result.is_ok(), "{result:?}");
+            let argv = &argvs[0];
+            let at = argv
+                .iter()
+                .position(|a| a == MSIEXEC)
+                .expect("msiexec runs it");
+            assert_eq!(argv[at + 1], "/i");
+            assert!(argv[at + 2].starts_with("Z:\\") && argv[at + 2].ends_with("quarry_nine.msi"));
+            assert!(has(argv, "/qn"));
+            assert!(argv
+                .iter()
+                .any(|a| a.starts_with("TARGETDIR=Z:\\") && a.ends_with("Quarry Nine")));
+            // A silent run msiexec calls cancelled (1602) is a failed run,
+            // as Inno's 2 is; then the basic-progress run.
+            let (result, argvs, _) =
+                run_flavor(vec![(Some(1602), "")], false, InstallerFlavor::Msi);
+            assert!(has(&argvs[1], "/qb"));
+            assert!(matches!(
+                result,
+                Err(LibraryError::InstallerSilentFailed {
+                    reason: InstallerReason::Cancelled,
+                    ..
+                })
+            ));
+        }
+
+        #[test]
+        fn an_unknown_installer_only_opens_its_window() {
+            let (result, argvs, phases) =
+                run_flavor(vec![(Some(0), "")], true, InstallerFlavor::Unknown);
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(argvs.len(), 1);
+            assert!(argvs[0].last().unwrap().ends_with("setup_quarry_nine.exe"));
+            assert_eq!(phases, vec![JobPhase::InstallerWizard]);
+            let (result, argvs, _) =
+                run_flavor(vec![(Some(0), "")], false, InstallerFlavor::Unknown);
+            assert!(argvs.is_empty(), "TV mode never starts it");
+            assert!(matches!(
+                result,
+                Err(LibraryError::InstallerSilentFailed { .. })
+            ));
         }
     }
 

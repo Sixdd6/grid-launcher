@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use innospect::{Error as InnoError, InnoInstaller};
 
+use super::exec::InstallerFlavor;
 use crate::stores::gog::goggame::{parse_info, GogGameInfo};
 
 /// How much of the `.exe` is read for its header.
@@ -253,6 +254,61 @@ fn pick_lang(names: impl Iterator<Item = String>) -> String {
         .unwrap_or_default()
 }
 
+/// NSIS's first-header signature: the `0xDEADBEEF` marker (little-endian)
+/// and `NullsoftInst`, right after the installer's stub.
+pub const NSIS_SIGNATURE: [u8; 16] = [
+    0xEF, 0xBE, 0xAD, 0xDE, b'N', b'u', b'l', b'l', b's', b'o', b'f', b't', b'I', b'n', b's', b't',
+];
+
+/// The OLE compound-file magic a `.msi` package starts with.
+pub const MSI_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
+/// What kind of setup program any Windows installer at `path` is, and
+/// (Inno) the language GRID asks for (`""` when unknown):
+///
+/// - a `.msi` name, or the compound-file magic: [`InstallerFlavor::Msi`];
+/// - [`NSIS_SIGNATURE`] in its first [`HEADER_READ`] bytes: NSIS;
+/// - a header innospect reads, or an Inno signature it can't parse: Inno;
+/// - anything else (another setup program, not a Windows program at
+///   all): [`InstallerFlavor::Unknown`].
+pub fn setup_flavor(path: &Path) -> (InstallerFlavor, String) {
+    let is_msi_name = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("msi"));
+    let Some(head) = read_prefix(path, HEADER_READ) else {
+        let flavor = if is_msi_name {
+            InstallerFlavor::Msi
+        } else {
+            InstallerFlavor::Unknown
+        };
+        return (flavor, String::new());
+    };
+    if is_msi_name || head.starts_with(&MSI_MAGIC) {
+        return (InstallerFlavor::Msi, String::new());
+    }
+    if head
+        .windows(NSIS_SIGNATURE.len())
+        .any(|window| window == NSIS_SIGNATURE)
+    {
+        return (InstallerFlavor::Nsis, String::new());
+    }
+    match InnoInstaller::from_bytes(&head) {
+        Ok(installer) => {
+            let lang = pick_lang(
+                installer
+                    .languages()
+                    .iter()
+                    .map(|lang| lang_name(&lang.name)),
+            );
+            (InstallerFlavor::Inno, lang)
+        }
+        Err(InnoError::NotPe | InnoError::NotInnoSetup) => {
+            (InstallerFlavor::Unknown, String::new())
+        }
+        Err(_) => (InstallerFlavor::Inno, String::new()),
+    }
+}
+
 /// The `.bin` parts beside `setup`: `<stem>-1.bin`, `<stem>-2.bin`… in
 /// order, as long as they run on; `expected` (from the installer) asks for
 /// that many. Returns `(found, first missing name)`.
@@ -474,6 +530,49 @@ mod tests {
         bytes.extend_from_slice(b"\nGRID-E2E-FAKE-INSTALLER\n{\"mode\":\"silent\"}");
         fs::write(&path, bytes).unwrap();
         assert_eq!(read(&path), ExeRead::Unknown);
+    }
+
+    /// A fake NSIS installer: a PE stub, then the first header at a
+    /// 512-byte boundary.
+    fn fake_nsis() -> Vec<u8> {
+        let mut bytes = b"MZ".to_vec();
+        bytes.resize(1024, 0);
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
+        bytes.extend_from_slice(&NSIS_SIGNATURE);
+        bytes.resize(4096, 0);
+        bytes
+    }
+
+    #[test]
+    fn setup_flavors_come_from_the_bytes_and_the_msi_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let nsis = write("frog_setup.exe", &fake_nsis());
+        assert_eq!(setup_flavor(&nsis), (InstallerFlavor::Nsis, String::new()));
+        let mut inno = b"MZ".to_vec();
+        inno.resize(64, 0);
+        inno.extend_from_slice(&[
+            b'r', b'D', b'l', b'P', b't', b'S', 0xCD, 0xE6, 0xD7, b'{', 0x0B, b'*',
+        ]);
+        inno.resize(2048, 0);
+        let inno = write("frog-installer.exe", &inno);
+        assert_eq!(setup_flavor(&inno).0, InstallerFlavor::Inno);
+        let msi = write("Frog.MSI", b"anything");
+        assert_eq!(setup_flavor(&msi).0, InstallerFlavor::Msi);
+        let mut ole = MSI_MAGIC.to_vec();
+        ole.resize(512, 0);
+        let ole = write("frog.bin", &ole);
+        assert_eq!(setup_flavor(&ole).0, InstallerFlavor::Msi);
+        let plain = write("frog.exe", b"MZ just a program");
+        assert_eq!(setup_flavor(&plain).0, InstallerFlavor::Unknown);
+        assert_eq!(
+            setup_flavor(&dir.path().join("missing.exe")).0,
+            InstallerFlavor::Unknown
+        );
     }
 
     #[test]

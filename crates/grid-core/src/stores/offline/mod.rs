@@ -477,7 +477,9 @@ pub fn detect_in_dir(dir: &Path) -> Option<PathBuf> {
     }
 }
 
-fn is_extra(lower_name: &str) -> bool {
+/// Whether a file (its lower-case name) is a note or a picture that may sit
+/// beside an installer (also the itch.io setup check's rule).
+pub(crate) fn is_extra(lower_name: &str) -> bool {
     lower_name
         .rsplit_once('.')
         .is_some_and(|(_, ext)| EXTRA_SUFFIXES.contains(&ext))
@@ -552,6 +554,7 @@ pub fn run_into_with(
                     prefix,
                     compat,
                     lang: &lang,
+                    flavor: exec::InstallerFlavor::Inno,
                     wizard_allowed,
                     expected_bytes: insp.bytes,
                     spawner,
