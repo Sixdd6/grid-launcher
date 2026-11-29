@@ -12,6 +12,11 @@
 //! `<data_dir>/stores/butler/`; GRID never holds the OAuth token, and
 //! nothing here is a secret. The client id is public.
 
+pub mod auth;
+pub mod butlerd;
+pub mod list;
+pub mod types;
+
 use serde::{Deserialize, Serialize};
 
 /// GRID's OAuth application on itch.io (public; PKCE, no client secret).
