@@ -13,6 +13,7 @@ import type {
   DownloadKind,
   DriveStoreGame,
   InstallerInspection,
+  ItchLoginCode,
   JobFailure,
   JobPhase,
   StoreBackupPlan,
@@ -60,6 +61,11 @@ function asFakeSource(src: string | undefined | null): FakeSource {
 export const FAKE_ITCH_USERNAME = 'sam-plays';
 /** The fake's pasted itch.io key that itch.io "accepts" (a fixture marker, never a real key). */
 export const FAKE_ITCH_KEY = 'FAKE-STORE-TOKEN-not-real';
+
+/** A refused itch.io sign-in command, as the backend rejects it (`{code, message}`, an `ItchLoginError`). */
+function itchRefusal(code: ItchLoginCode, message: string): Error & { code: ItchLoginCode } {
+  return Object.assign(new Error(message), { code });
+}
 
 /** What the next Sign in with itch.io does (the prototype's "Prototype: next sign-in"). */
 export type FakeItchLogin = 'ok' | 'port' | 'denied' | 'timeout' | 'net' | 'toolfail';
@@ -1283,7 +1289,7 @@ export class FakeStores {
       const why = 'itch.io sign-in needs port 41275, but another app is using it. Close that app and try again, or sign in with an API key.';
       status.last_error = `Couldn’t sign in to itch.io: ${why}`;
       this.changed();
-      throw new Error(why);
+      throw itchRefusal('port_busy', why);
     }
     if (status.connection === 'waiting_for_browser') return null;
     this.itchBefore = status.connection;
@@ -1325,8 +1331,9 @@ export class FakeStores {
           : r === 'net'
             ? 'couldn’t reach itch.io'
             : 'the download didn’t match its checksum';
+    const code = r === 'denied' ? 'denied' : r === 'timeout' ? 'timed_out' : r === 'net' ? 'network' : 'butler_failed';
     status.last_error = `Couldn’t sign in to itch.io: ${error}`;
-    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error });
+    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error, code, via: 'browser' });
     this.changed();
   }
 
@@ -1343,7 +1350,7 @@ export class FakeStores {
     status.tool = { ...base.tool };
     status.itch = { signed_in_with: via, hidden: { ...base.itch!.hidden } };
     status.last_error = '';
-    this.emit('store-login', { source: 'itch', outcome: 'connected', username: FAKE_ITCH_USERNAME, error: '' });
+    this.emit('store-login', { source: 'itch', outcome: 'connected', username: FAKE_ITCH_USERNAME, error: '', code: '', via });
     this.changed();
     this.handle('store_refresh', { source: 'itch' });
   }
@@ -1354,13 +1361,13 @@ export class FakeStores {
     if (status.connection !== 'waiting_for_browser') return;
     status.connection = this.itchBefore ?? 'not_connected';
     this.itchBefore = null;
-    this.emit('store-login', { source: 'itch', outcome: 'cancelled', username: '', error: '' });
+    this.emit('store-login', { source: 'itch', outcome: 'cancelled', username: '', error: '', code: 'cancelled', via: 'browser' });
     this.changed();
   }
 
   /** `itch_login_api_key`: butler installs first when missing, then itch.io answers with `nextItchKey`. */
   private async itchKey(key: string): Promise<null> {
-    if (key.trim() === '') throw new Error('Paste your itch.io API key.');
+    if (key.trim() === '') throw itchRefusal('key_rejected', 'Paste your itch.io API key.');
     const status = this.statuses.itch;
     this.itchCancel();
     if (status.tool.state !== 'installed' && status.tool.state !== 'installing') this.installTool('itch');
@@ -1370,10 +1377,11 @@ export class FakeStores {
       return null;
     }
     const error = this.nextItchKey === 'net' ? 'couldn’t reach itch.io' : 'invalid key';
+    const code = this.nextItchKey === 'net' ? 'key_network' : 'key_rejected';
     status.last_error = `Couldn’t sign in to itch.io: ${error}`;
-    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error });
+    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error, code, via: 'api_key' });
     this.changed();
-    throw new Error(error);
+    throw itchRefusal(code, error);
   }
 
   private installTool(source: FakeSource = 'gog'): void {

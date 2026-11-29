@@ -75,7 +75,8 @@
   let flashing = $state(false);
 
   let loginError = $derived(gameStores.loginError('itch'));
-  let signInError = $derived(loginError === '' ? null : itchSignInError(loginError, status.tool.state === 'failed'));
+  let loginCode = $derived(gameStores.loginCode('itch'));
+  let signInError = $derived(loginError === '' ? null : itchSignInError(loginError, status.tool.state === 'failed', loginCode));
 
   $effect(() => {
     if (!active) confirming = false;
@@ -137,7 +138,7 @@
     const why = await itchSignInKey(key);
     keyBusy = false;
     if (why === null) closeKey();
-    else keyErr = itchKeyError(why);
+    else keyErr = itchKeyError(why.message, why.code);
   }
 
   async function changeFolder(): Promise<void> {

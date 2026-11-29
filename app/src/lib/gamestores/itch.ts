@@ -4,7 +4,7 @@
 // the install dialog, the build lines in Details and the setup-program lines
 // in Downloads. Everything the other stores share stays in their modules;
 // those call in here for itch.io.
-import type { DownloadEntry, StoreGame, StoreInstallOptions, StoreStatus, StoreVersionOption } from '../api';
+import type { DownloadEntry, ItchLoginCode, StoreGame, StoreInstallOptions, StoreStatus, StoreVersionOption } from '../api';
 import type { StoreCard } from './notices';
 import { plural, sizeGb, toolSize } from './text';
 
@@ -33,13 +33,38 @@ const SIGNIN_CARDS: Record<Exclude<ItchSignInError, 'port'>, string> = {
 
 const NETWORK = /reach|network|internet|connection|dns|timed? ?out connecting|offline/i;
 
+/** The card's error for each backend code (`store-login`'s `code`, a refused command's `code`). */
+const SIGNIN_CODES: Partial<Record<ItchLoginCode, ItchSignInError>> = {
+  port_busy: 'port',
+  denied: 'denied',
+  timed_out: 'timeout',
+  network: 'net',
+  butler_failed: 'toolfail',
+  other: 'other',
+};
+
 /**
- * Which sign-in error a backend message is. The backend's errors are text
- * (grid-core's `ItchAuthError` and butler's), so this reads their words:
- * port 41275, a refusal on itch.io, the wait running out, the network, or
- * butler's download. `toolFailed` is the status's tool state at the time.
+ * A refused itch.io command's words and code. The backend rejects with
+ * `{code, message}` (`ItchLoginError`); an `Error` or text has no code.
  */
-export function itchSignInError(message: string, toolFailed = false): ItchSignInError {
+export function itchLoginErrorOf(err: unknown): { message: string; code: string } {
+  if (typeof err === 'string') return { message: err, code: '' };
+  const o = (err ?? {}) as { message?: unknown; code?: unknown };
+  return {
+    message: typeof o.message === 'string' ? o.message : String(err),
+    code: typeof o.code === 'string' ? o.code : '',
+  };
+}
+
+/**
+ * Which sign-in error a failure is: the backend's `code` when it sends one
+ * it knows, else (an older backend) its words: port 41275, a refusal on
+ * itch.io, the wait running out, the network, or butler's download.
+ * `toolFailed` is the status's tool state at the time.
+ */
+export function itchSignInError(message: string, toolFailed = false, code = ''): ItchSignInError {
+  const known = SIGNIN_CODES[code as ItchLoginCode];
+  if (known) return known;
   const m = message.trim();
   if (/port 41275|another app is using it/i.test(m)) return 'port';
   if (/cancelled the itch\.io sign-in|didn’t allow|didn't allow|access_denied|denied/i.test(m)) return 'denied';
@@ -120,8 +145,14 @@ export const ITCH_KEY_ERRORS: Record<ItchKeyError, string> = {
   net: 'Couldn’t reach itch.io. Check your connection and try again.',
 };
 
-/** Which key error a refused `itch_login_api_key` is: the network, else a key itch.io didn't take. */
-export function itchKeyError(message: string): ItchKeyError {
+/**
+ * Which key error a refused `itch_login_api_key` is: the network, else a key
+ * itch.io didn't take. The backend's `code` first (`key_network` /
+ * `network`, `key_rejected`), else its words.
+ */
+export function itchKeyError(message: string, code = ''): ItchKeyError {
+  if (code === 'key_network' || code === 'network') return 'net';
+  if (code === 'key_rejected') return 'bad';
   return NETWORK.test(message) ? 'net' : 'bad';
 }
 

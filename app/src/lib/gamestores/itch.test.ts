@@ -27,6 +27,7 @@ import {
   itchDisconnectConfirm,
   itchHiddenChip,
   itchKeyError,
+  itchLoginErrorOf,
   itchNotConnectedLede,
   itchNotShownLine,
   itchPill,
@@ -152,6 +153,28 @@ describe('the itch.io card', () => {
     expect(itchSignInError('the download didn’t match its checksum')).toBe('toolfail');
     expect(itchSignInError('anything', true)).toBe('toolfail');
     expect(itchSignInError('That itch.io sign-in didn’t come from GRID. Try again.')).toBe('other');
+  });
+
+  it('reads the backend’s code before its words', () => {
+    expect(itchSignInError('whatever', false, 'port_busy')).toBe('port');
+    expect(itchSignInError('whatever', false, 'denied')).toBe('denied');
+    expect(itchSignInError('couldn’t reach itch.io', false, 'timed_out')).toBe('timeout');
+    expect(itchSignInError('x', false, 'network')).toBe('net');
+    expect(itchSignInError('x', false, 'butler_failed')).toBe('toolfail');
+    // `other` shows the backend's words, even ones that sound like the network.
+    expect(itchSignInError('couldn’t reach itch.io', false, 'other')).toBe('other');
+    // An unknown or missing code falls back to the words.
+    expect(itchSignInError('You cancelled the itch.io sign-in.', false, 'something_new')).toBe('denied');
+    expect(itchKeyError('anything', 'key_network')).toBe('net');
+    expect(itchKeyError('couldn’t reach itch.io', 'key_rejected')).toBe('bad');
+    expect(itchKeyError('couldn’t reach itch.io', '')).toBe('net');
+  });
+
+  it('reads a refused command’s code and words', () => {
+    expect(itchLoginErrorOf({ code: 'port_busy', message: 'port 41275' })).toEqual({ code: 'port_busy', message: 'port 41275' });
+    expect(itchLoginErrorOf(Object.assign(new Error('invalid key'), { code: 'key_rejected' }))).toEqual({ code: 'key_rejected', message: 'invalid key' });
+    expect(itchLoginErrorOf(new Error('plain'))).toEqual({ code: '', message: 'plain' });
+    expect(itchLoginErrorOf('text')).toEqual({ code: '', message: 'text' });
   });
 
   it('words the card’s red line, the error card and the primary button', () => {
@@ -310,8 +333,13 @@ describe('the fake itch.io sign-in', () => {
     f.scenario('notConnected', 'itch');
     f.nextItchLogin = 'port';
     expect(() => f.handle('itch_open_login_browser', {})).toThrow(/port 41275/);
+    expect(() => f.handle('itch_open_login_browser', {})).toThrow(expect.objectContaining({ code: 'port_busy' }));
     f.nextItchKey = 'bad';
+    const events: { event: string; payload: unknown }[] = [];
+    f.emit = (event, payload) => events.push({ event, payload });
     await expect(f.handle('itch_login_api_key', { key: FAKE_ITCH_KEY }) as Promise<unknown>).rejects.toThrow('invalid key');
+    // A refused key's store-login says it was the key, as the backend's does.
+    expect(events.find((e) => e.event === 'store-login')?.payload).toMatchObject({ outcome: 'failed', code: 'key_rejected', via: 'api_key' });
     f.nextItchKey = 'ok';
     await f.handle('itch_login_api_key', { key: FAKE_ITCH_KEY });
     expect(f.statuses.itch.itch?.signed_in_with).toBe('api_key');

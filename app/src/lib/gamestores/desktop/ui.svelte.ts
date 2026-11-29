@@ -15,7 +15,7 @@ import {
 } from '../../api';
 import { toLaunchFailure } from '../../launchError';
 import { gameStores, clearLoginError, onStoreLogin, onStoreNotice, refreshLibrary, setLoginError } from '../../stores/gameStores.svelte';
-import { isItchGameRow, itchSignInCard, itchSignInError, itchWizardCard, ITCH_OPENING } from '../itch';
+import { isItchGameRow, itchLoginErrorOf, itchSignInCard, itchSignInError, itchWizardCard, ITCH_OPENING } from '../itch';
 import { sessions } from '../../stores/sessions.svelte';
 import { navigation } from '../../stores/navigation.svelte';
 import { jumpToRail, selectRail } from '../../library/selection.svelte';
@@ -378,9 +378,6 @@ export function clearStoreCardFlash(): void {
 
 // ── itch.io: the browser sign-in and the API key (the itch.io card) ─────
 
-/** While a pasted key is checked (and a moment after), its failed `store-login` raises no card: the form says why. */
-let itchKeyCheck = false;
-
 /**
  * Sign in with itch.io: GRID opens itch.io in the browser and the card waits
  * ("Opening itch.io in your browser…"). Answers `null` when the browser step
@@ -393,9 +390,9 @@ export async function itchSignInBrowser(): Promise<string | null> {
     showCard(itchOpeningNotice(), 'itch');
     return null;
   } catch (err) {
-    const why = errText(err);
-    setLoginError('itch', why);
-    return why;
+    const why = itchLoginErrorOf(err);
+    setLoginError('itch', why.message, why.code);
+    return why.message;
   }
 }
 
@@ -408,20 +405,19 @@ export async function itchCancelSignIn(): Promise<void> {
   }
 }
 
-/** Connect (the API key form): `null` once connected, else the reason. The key is never kept. */
-export async function itchSignInKey(key: string): Promise<string | null> {
+/**
+ * Connect (the API key form): `null` once connected, else the reason and the
+ * backend's code (`key_rejected`, `key_network`, …). The key is never kept.
+ * Its failed `store-login` comes `via: 'api_key'`, so it raises no card and
+ * leaves the card's sign-in line alone: the form says why.
+ */
+export async function itchSignInKey(key: string): Promise<{ message: string; code: string } | null> {
   clearLoginError('itch');
-  itchKeyCheck = true;
   try {
     await api.itchLoginApiKey(key);
     return null;
   } catch (err) {
-    return errText(err);
-  } finally {
-    setTimeout(() => {
-      itchKeyCheck = false;
-      clearLoginError('itch');
-    }, 1500);
+    return itchLoginErrorOf(err);
   }
 }
 
@@ -524,8 +520,8 @@ export function initStoreCards(): () => void {
     if (e.outcome === 'connected') showCard(connectedNotice(e.source, e.username, wasExpired), e.source);
     else if (e.outcome === 'failed' && e.source === 'itch') {
       // The browser step's errors have their own cards; a pasted key's are on the form.
-      if (itchKeyCheck) return;
-      const card = itchSignInCard(itchSignInError(e.error, gameStores.status('itch')?.tool.state === 'failed'));
+      if (e.via === 'api_key') return;
+      const card = itchSignInCard(itchSignInError(e.error, gameStores.status('itch')?.tool.state === 'failed', e.code ?? ''));
       if (card) showCard(card, 'itch');
     } else if (e.outcome === 'failed') showCard(loginFailedNotice(e.source, e.error), e.source);
   });

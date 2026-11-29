@@ -43,12 +43,14 @@ type State = {
   libraries: Partial<Record<StoreSource, StoreLibrary>>;
   /** The last failed sign-in's error per store (shown on its Settings card). */
   loginErrors: Partial<Record<StoreSource, string>>;
+  /** Its machine-readable reason, when the backend sent one (itch.io's `code`). */
+  loginCodes: Partial<Record<StoreSource, string>>;
   /** The stores whose sign-in page is open in the system browser (itch.io's `waiting_for_browser`). */
   waiting: StoreSource[];
   loaded: boolean;
 };
 
-const state = $state<State>({ statuses: [], libraries: {}, loginErrors: {}, waiting: [], loaded: false });
+const state = $state<State>({ statuses: [], libraries: {}, loginErrors: {}, loginCodes: {}, waiting: [], loaded: false });
 
 // ── Pure helpers (exported for tests) ──────────────────────────────────
 
@@ -126,6 +128,10 @@ export const gameStores = {
   loginError(source: StoreSource): string {
     return state.loginErrors[source] ?? '';
   },
+  /** The last failed sign-in's code (itch.io: `port_busy`, `denied`, …), `''` when none was sent. */
+  loginCode(source: StoreSource): string {
+    return state.loginCodes[source] ?? '';
+  },
   /** Whether the store's sign-in page is open in the system browser (itch.io). */
   waitingForBrowser(source: StoreSource): boolean {
     return state.waiting.includes(source);
@@ -165,16 +171,19 @@ export async function refreshGameStores(): Promise<void> {
   await Promise.all(state.statuses.filter(storeShown).map((s) => refreshLibrary(s.source)));
 }
 
-/** Records a sign-in that failed before any `store-login` (itch.io's port 41275 busy). */
-export function setLoginError(source: StoreSource, error: string): void {
+/** Records a sign-in that failed before any `store-login` (itch.io's port 41275 busy), with its code. */
+export function setLoginError(source: StoreSource, error: string, code = ''): void {
   state.loginErrors = { ...state.loginErrors, [source]: error };
+  state.loginCodes = { ...state.loginCodes, [source]: code };
 }
 
 /** Clears the failed sign-in line (a new attempt starts). */
 export function clearLoginError(source: StoreSource): void {
-  if (!(source in state.loginErrors)) return;
+  if (!(source in state.loginErrors) && !(source in state.loginCodes)) return;
   const { [source]: _gone, ...rest } = state.loginErrors;
+  const { [source]: _code, ...codes } = state.loginCodes;
   state.loginErrors = rest;
+  state.loginCodes = codes;
 }
 
 const noticeListeners = new Set<(n: StoreNotice) => void>();
@@ -223,7 +232,8 @@ export function initGameStores(): Promise<() => void> {
       await deps.listen<StoreLoginEvent>(STORE_LOGIN_EVENT, (e) => {
         const ev = e.payload;
         const wasExpired = state.statuses.find((s) => s.source === ev.source)?.connection === 'expired';
-        if (ev.outcome === 'failed') state.loginErrors = { ...state.loginErrors, [ev.source]: ev.error };
+        // A pasted itch.io key's failure is the key form's to say (`via: 'api_key'`), not the card's.
+        if (ev.outcome === 'failed' && ev.via !== 'api_key') setLoginError(ev.source, ev.error, ev.code ?? '');
         else if (ev.outcome === 'connected') clearLoginError(ev.source);
         for (const fn of loginListeners) fn(ev, wasExpired);
         if (ev.outcome === 'connected') void refreshGameStores();
@@ -256,6 +266,7 @@ export function resetGameStoresForTest(): void {
   state.statuses = [];
   state.libraries = {};
   state.loginErrors = {};
+  state.loginCodes = {};
   state.waiting = [];
   state.loaded = false;
   started = null;

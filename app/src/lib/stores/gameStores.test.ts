@@ -93,6 +93,24 @@ describe('the store', () => {
     expect(seen).toEqual(['failed:false', 'connected:false']);
   });
 
+  it('keeps an itch.io sign-in’s code, and leaves a pasted key’s failure to the key form', async () => {
+    const { handlers } = harness();
+    await initGameStores();
+    const seen: string[] = [];
+    onStoreLogin((e) => seen.push(`${e.outcome}:${e.via}`));
+    const login = handlers.get('store-login')!;
+    login({ payload: { source: 'itch', outcome: 'failed', username: '', error: 'You cancelled the itch.io sign-in.', code: 'denied', via: 'browser' } });
+    expect(gameStores.loginError('itch')).toBe('You cancelled the itch.io sign-in.');
+    expect(gameStores.loginCode('itch')).toBe('denied');
+    login({ payload: { source: 'itch', outcome: 'connected', username: 'sam-plays', error: '', code: '', via: 'browser' } });
+    expect(gameStores.loginCode('itch')).toBe('');
+    login({ payload: { source: 'itch', outcome: 'failed', username: '', error: 'invalid key', code: 'key_rejected', via: 'api_key' } });
+    expect(gameStores.loginError('itch')).toBe('');
+    expect(gameStores.loginCode('itch')).toBe('');
+    // Listeners still hear it, with its `via`.
+    expect(seen).toEqual(['failed:browser', 'connected:browser', 'failed:api_key']);
+  });
+
   it('hands store notices to subscribers', async () => {
     const { handlers } = harness();
     await initGameStores();

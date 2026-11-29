@@ -1413,6 +1413,22 @@ export type StoreStatus = {
    */
   itch?: ItchCard | null;
 };
+/**
+ * Why an itch.io sign-in failed (`store-login`'s `code`, and the `code` of a
+ * refused `itchOpenLoginBrowser` / `itchLoginApiKey`). `other`: the message says.
+ */
+export type ItchLoginCode =
+  | 'port_busy'
+  | 'denied'
+  | 'timed_out'
+  | 'network'
+  | 'butler_failed'
+  | 'key_rejected'
+  | 'key_network'
+  | 'cancelled'
+  | 'other';
+/** A refused `itchOpenLoginBrowser` / `itchLoginApiKey` (the promise rejects with it). Never the key. */
+export type ItchLoginError = { code: ItchLoginCode; message: string };
 /** itch.io's part of `StoreStatus`. Never the API key, nor any part of it. */
 export type ItchCard = {
   /** How the saved login was made: the browser (OAuth) or a pasted API key; `''` unknown. */
@@ -1466,9 +1482,9 @@ export type StoreGame = {
   last_sync: number;
   install_dir: string;
   compat_tool: string;
-  /** itch.io only: the installed build's file name (Overview's Build fact); optional until the backend sends it. */
+  /** itch.io only, installed games only: the installed build's file name (Overview's Build fact); `''` for an install from before GRID kept it. */
   build_file?: string;
-  /** itch.io only: the installed build was a setup program GRID ran; optional. */
+  /** itch.io only, installed games only: the installed build was a setup program GRID ran. */
   via_installer?: boolean;
 };
 export type StoreLibrary = { status: StoreStatus; installed: StoreGame[]; available: StoreGame[] };
@@ -1483,11 +1499,15 @@ export type StoreVersionOption = {
   label?: string;
   /** itch.io only: a line under the name ("Windows build · runs with Proton"). */
   note?: string;
-  /** itch.io only: the upload's file name (`paper-fox-run-linux.zip`); optional until the backend sends it. */
+  /** itch.io only: the upload's file name (`paper-fox-run-linux.zip`); left out when itch.io names none. */
   file_name?: string;
-  /** itch.io only: the build's version (`1.2`); optional. */
+  /** itch.io only: the build's own version (`1.2`); left out when itch.io names none. */
   version?: string;
-  /** itch.io only: the upload is a setup program (.exe / .msi) GRID runs; optional. */
+  /**
+   * itch.io only: the upload looks like a setup program (.msi, or an .exe
+   * named "setup"/"install"). A best guess from its names before the
+   * download; GRID decides for sure once it has the file.
+   */
   setup?: boolean;
 };
 export type StoreInstallOptions = {
@@ -1577,6 +1597,10 @@ export type StoreLoginEvent = {
   outcome: 'connected' | 'cancelled' | 'failed';
   username: string;
   error: string;
+  /** itch.io only: why it failed or stopped (`''` when connected, and for every other store). */
+  code?: ItchLoginCode | '';
+  /** itch.io only: the browser sign-in or a pasted API key (`''` for every other store). */
+  via?: 'browser' | 'api_key' | '';
 };
 export type DriveStoreGame = {
   key: string;
@@ -2012,11 +2036,11 @@ export const api = {
   storeCancelLogin: (source: StoreSource) => invoke<void>('store_cancel_login', { source }),
   storeDisconnect: (source: StoreSource) => invoke<void>('store_disconnect', { source }),
   storeInstallTool: (source: StoreSource) => invoke<void>('store_install_tool', { source }),
-  /** itch.io: opens its sign-in page in the system browser; the outcome is a `store-login` event. Rejects when port 41275 is busy (offer the API key). */
+  /** itch.io: opens its sign-in page in the system browser; the outcome is a `store-login` event. Rejects with an `ItchLoginError` (`port_busy`: offer the API key). */
   itchOpenLoginBrowser: () => invoke<void>('itch_open_login_browser'),
   /** itch.io: stops waiting for the browser (`store-login` `cancelled`). */
   itchCancelLogin: () => invoke<void>('itch_cancel_login'),
-  /** itch.io: signs in with a pasted API key. Never echoed back. */
+  /** itch.io: signs in with a pasted API key. Never echoed back. Rejects with an `ItchLoginError` (`key_rejected`, `key_network`, …). */
   itchLoginApiKey: (key: string) => invoke<void>('itch_login_api_key', { key }),
   /** TV mode's on-screen keyboard: types `text` into the login page. */
   storeLoginType: (text: string) => invoke<void>('store_login_type', { text }),
