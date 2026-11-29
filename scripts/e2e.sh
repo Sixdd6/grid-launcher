@@ -325,6 +325,35 @@ STAGE_GROUPS=(
   "steam:specs/steam-connect.spec.ts specs/steam-secrets.spec.ts"
   "steam-library:specs/steam-library.spec.ts"
   "tv-steam:specs/tv-steam.spec.ts"
+  # Game stores, itch.io (docs/stores-itch-plan.md Phase 5) against the mock
+  # itch.io (mock-romm/mock-itch.mjs: the OAuth authorize page and the covers
+  # through GRID_LAUNCHER_E2E_ITCH_BASE) and the fake butlerd
+  # (fake-tools/butler.mjs, GRID_LAUNCHER_E2E_TOOL_BUTLER). The app writes the
+  # URL it would open in a browser to E2E_OPENED_URLS_FILE
+  # (GRID_LAUNCHER_E2E_OPENED_URLS_FILE); a spec follows it to the mock and
+  # the mock's redirect to GRID's real loopback listener. Seeded once per
+  # group by seed/itch-seed.mjs (a profile used without a server, itch.io
+  # not connected, the default compatibility tool GE-Proton9-20, umu-run /
+  # wine stand-ins), so a group's later specs restart the app on what the
+  # earlier ones left: (login) the browser sign-in, denied, cancelled, port
+  # 41275 busy, the API key refused and accepted, Disconnect; (login-restart)
+  # still connected after a restart, then butler's saved login set to fail;
+  # (login-expired) Login expired, and a key signs in again; (library) the
+  # owned list, installs of a Linux build, a Windows-only zip and a setup
+  # program, Play, an update, uninstall, and an update after Disconnect and
+  # a new sign-in; (secrets, with RUST_LOG=debug) no log, file or payload
+  # holds the key, the OAuth code, the PKCE verifier or state, or butler's
+  # RPC secret, and butler's folder is owner-only.
+  "itch-login:specs/itch-login.spec.ts specs/itch-login-restart.spec.ts specs/itch-login-expired.spec.ts"
+  "itch-library:specs/itch-library.spec.ts"
+  "itch-secrets:specs/itch-secrets.spec.ts"
+  # TV mode, seeded per spec: (tv-itch) Settings › Game stores › itch.io not
+  # connected, port 41275 busy, the waiting page and B, the API key through
+  # the masked on-screen keyboard, Available and the install page's Build
+  # rows, a Linux build installed; (welcome, a profile whose welcome isn't
+  # done) the welcome's itch.io row opens the itch.io page and the browser
+  # sign-in connects.
+  "tv-itch:specs/tv-itch.spec.ts specs/tv-itch-welcome.spec.ts"
   # Measurement only, never part of a default run (OPT_IN_GROUPS): frame
   # times for load, scroll and hover on the same 2500-game platform, or on a
   # real server with E2E_LIVE_URL / E2E_LIVE_TOKEN / E2E_LIVE_PLATFORM.
@@ -828,8 +857,8 @@ group_needs_steam() {
 
 # Stage groups that run the mock itch.io (mock-romm/mock-itch.mjs) and the
 # fake butler. Every other group points itch at the dead loopback address.
-# No group matches yet: the itch specs come with docs/stores-itch-plan.md
-# Phase 5 (itch-login, itch-library, itch-secrets, tv-itch).
+# The desktop groups are itch-login, itch-library and itch-secrets; tv-itch
+# comes with TV mode's itch.io screens.
 group_needs_itch() {
   [[ "$1" == "itch" || "$1" == itch-* || "$1" == tv-itch* ]]
 }
@@ -873,6 +902,9 @@ seed_script_for_group() {
     epic|epic-*|tv-epic) printf '%s' "$E2E_DIR/seed/epic-seed.mjs" ;;
     amazon|amazon-*|tv-amazon) printf '%s' "$E2E_DIR/seed/amazon-seed.mjs" ;;
     steam|steam-*|tv-steam) printf '%s' "$E2E_DIR/seed/steam-seed.mjs" ;;
+    # Once per group, not per spec (tv-itch excepted): itch-login's later
+    # specs restart the app on what the first one left.
+    itch|itch-*|tv-itch) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
     *) printf '' ;;
   esac
 }
@@ -883,7 +915,7 @@ seed_script_for_group() {
 # the run's keyring, but each starts the app on the state its own seed
 # variant writes.
 group_seeds_per_spec() {
-  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam ]]
+  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-itch ]]
 }
 
 # Runs every spec of one group against a freshly created data dir and mock.
@@ -1184,7 +1216,7 @@ EOF
     # earlier spec saved in this run's private keyring must go too, or the
     # app would restore that session. Same best-effort clear as the
     # python-import group.
-    if [[ "$spec" == */backups-[cde].spec.ts || "$spec" == */tv-startup-[acd].spec.ts || "$spec" == */tv-backups-[ce].spec.ts || "$spec" == */tv-layout.spec.ts || "$spec" == */tv-romm.spec.ts || "$spec" == */gog-*.spec.ts || "$spec" == */tv-gog-*.spec.ts || "$spec" == */epic-*.spec.ts || "$spec" == */tv-epic*.spec.ts || "$spec" == */amazon-*.spec.ts || "$spec" == */tv-amazon*.spec.ts || "$spec" == */steam-*.spec.ts || "$spec" == */tv-steam*.spec.ts ]] && command -v secret-tool >/dev/null 2>&1; then
+    if [[ "$spec" == */backups-[cde].spec.ts || "$spec" == */tv-startup-[acd].spec.ts || "$spec" == */tv-backups-[ce].spec.ts || "$spec" == */tv-layout.spec.ts || "$spec" == */tv-romm.spec.ts || "$spec" == */gog-*.spec.ts || "$spec" == */tv-gog-*.spec.ts || "$spec" == */epic-*.spec.ts || "$spec" == */tv-epic*.spec.ts || "$spec" == */amazon-*.spec.ts || "$spec" == */tv-amazon*.spec.ts || "$spec" == */steam-*.spec.ts || "$spec" == */tv-steam*.spec.ts || "$spec" == */itch-*.spec.ts || "$spec" == */tv-itch*.spec.ts ]] && command -v secret-tool >/dev/null 2>&1; then
       secret-tool clear service grid-launcher username romm-credential >/dev/null 2>&1 || true
     fi
     # Every Steam spec starts with an empty Steam Web API key slot (a spec
@@ -1292,9 +1324,23 @@ EOF
         export E2E_FAKE_BUTLER="$E2E_DIR/fake-tools/butler.mjs"
         # The fake butler appends each run's argv here (fake-tools/butler.mjs).
         export E2E_BUTLER_ARGV_FILE="$data_dir/butler-argv.log"
+        # The URLs the app would open in a browser (wdio.conf.ts turns it
+        # into GRID_LAUNCHER_E2E_OPENED_URLS_FILE), and the fake butler's
+        # record of its RPC secrets and the PKCE verifiers it got: both
+        # beside the data dir, not in it, so the secrets spec's scan of the
+        # data dir and the logs never reads the values it looks for.
+        export E2E_OPENED_URLS_FILE="$RUN_DIR/$name/attempt-$attempt/opened-urls.log"
+        export E2E_BUTLER_SECRETS_FILE="$RUN_DIR/$name/attempt-$attempt/butler-secrets.log"
+        # A Linux build's fake game logs each run here (fake-tools/butler.mjs).
+        export E2E_ITCH_GAME_LOG="$data_dir/itch-game-argv.log"
+        # The secrets spec runs with debug prints on: no itch.io log line at
+        # any level may carry a secret.
+        if [[ "$spec" == */itch-secrets.spec.ts ]]; then
+          export E2E_RUST_LOG=debug
+        fi
       else
         export E2E_ITCH_URL="$DEAD_FORGE_URL"
-        unset E2E_FAKE_BUTLER E2E_BUTLER_ARGV_FILE
+        unset E2E_FAKE_BUTLER E2E_BUTLER_ARGV_FILE E2E_OPENED_URLS_FILE E2E_BUTLER_SECRETS_FILE E2E_ITCH_GAME_LOG
       fi
       if [[ -n "$forge_url" ]]; then
         # wdio.conf.ts forwards both into the app process: the first is what

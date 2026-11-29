@@ -86,7 +86,15 @@
 // FAKE_BUTLER_STEPS (Progress notifications, default 5), FAKE_BUTLER_STEP_MS
 // (default 150), GRID_LAUNCHER_E2E_ITCH_BASE (the mock itch: the covers'
 // origin), and E2E_BUTLER_ARGV_FILE: when set, every run appends its argv
-// there (one run per line, arguments joined by spaces).
+// there (one run per line, arguments joined by spaces). Two more are test
+// aids for the e2e specs (e2e.sh keeps both files outside the data folder
+// and the logs the secrets spec scans): E2E_BUTLER_SECRETS_FILE, when set,
+// gets one JSON line per value GRID must never echo,
+// `{"kind":"rpc-secret","value":…}` for each run's listen secret and
+// `{"kind":"code-verifier","value":…}` for each OAuth login's PKCE
+// verifier; and E2E_ITCH_GAME_LOG, when set, makes a Linux build's fake game
+// append `<its path> <its args>` there on each run and stay up for two
+// seconds (else it only echoes and exits).
 
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -285,7 +293,8 @@ export class Butler {
         if (p.apiKey !== FAKE_TOKEN) throw apiError(403, "/profile", ["invalid key"]);
         return this.login(p.apiKey);
       case "Profile.LoginWithOAuthCode":
-        if (p.code !== GOOD_CODE || !p.codeVerifier || p.redirectUri !== REDIRECT_URI || p.clientId !== CLIENT_ID) {
+        if (p.codeVerifier) recordSecret(this.env, "code-verifier", p.codeVerifier);
+      if (p.code !== GOOD_CODE || !p.codeVerifier || p.redirectUri !== REDIRECT_URI || p.clientId !== CLIENT_ID) {
           throw apiError(400, "/oauth/token", ["invalid grant"]);
         }
         return { cookie: {}, ...this.login(FAKE_TOKEN) };
@@ -517,7 +526,9 @@ export class Butler {
       const slug = slugOf(q.game);
       const label = q.build?.userVersion || `upload ${q.upload.id}`;
       if (q.upload.platforms?.linux) {
-        files.push([`${slug}.x86_64`, `#!/bin/sh\necho "${q.game.title} ${label} (fake)"\n`, 0o755]);
+        const gameLog = this.env.E2E_ITCH_GAME_LOG;
+        const run = gameLog ? `printf '%s %s\\n' "$0" "$*" >> ${JSON.stringify(gameLog)}\nsleep 2\n` : "";
+        files.push([`${slug}.x86_64`, `#!/bin/sh\necho "${q.game.title} ${label} (fake)"\n${run}`, 0o755]);
       } else {
         files.push([`${pascal(slug)}.exe`, `MZ fake game ${q.game.title} ${label}\n`, 0o644]);
       }
@@ -682,6 +693,12 @@ function serveConnection(socket, butler, secret, onShutdown) {
   socket.on("error", () => {});
 }
 
+/** Appends a value GRID must never echo to E2E_BUTLER_SECRETS_FILE (a test aid). */
+function recordSecret(env, kind, value) {
+  if (!env.E2E_BUTLER_SECRETS_FILE) return;
+  try { appendFileSync(env.E2E_BUTLER_SECRETS_FILE, `${JSON.stringify({ kind, value })}\n`); } catch { /* aid only */ }
+}
+
 function logLine(message) {
   process.stdout.write(`${JSON.stringify({ type: "log", level: "info", message, time: unix() })}\n`);
 }
@@ -714,6 +731,7 @@ async function main(argv) {
 
   const butler = new Butler({ dbpath: path.resolve(flags.dbpath) });
   const secret = randomBytes(32).toString("hex");
+  recordSecret(process.env, "rpc-secret", secret);
   const keepAlive = Boolean(flags["keep-alive"]);
   let connections = 0;
   const server = net.createServer();
