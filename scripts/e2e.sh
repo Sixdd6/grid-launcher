@@ -347,6 +347,13 @@ STAGE_GROUPS=(
   "itch-login:specs/itch-login.spec.ts specs/itch-login-restart.spec.ts specs/itch-login-expired.spec.ts"
   "itch-library:specs/itch-library.spec.ts"
   "itch-secrets:specs/itch-secrets.spec.ts"
+  # TV mode, seeded per spec: (tv-itch) Settings › Game stores › itch.io not
+  # connected, port 41275 busy, the waiting page and B, the API key through
+  # the masked on-screen keyboard, Available and the install page's Build
+  # rows, a Linux build installed; (welcome, a profile whose welcome isn't
+  # done) the welcome's itch.io row opens the itch.io page and the browser
+  # sign-in connects.
+  "tv-itch:specs/tv-itch.spec.ts specs/tv-itch-welcome.spec.ts"
   # Measurement only, never part of a default run (OPT_IN_GROUPS): frame
   # times for load, scroll and hover on the same 2500-game platform, or on a
   # real server with E2E_LIVE_URL / E2E_LIVE_TOKEN / E2E_LIVE_PLATFORM.
@@ -895,9 +902,9 @@ seed_script_for_group() {
     epic|epic-*|tv-epic) printf '%s' "$E2E_DIR/seed/epic-seed.mjs" ;;
     amazon|amazon-*|tv-amazon) printf '%s' "$E2E_DIR/seed/amazon-seed.mjs" ;;
     steam|steam-*|tv-steam) printf '%s' "$E2E_DIR/seed/steam-seed.mjs" ;;
-    # Once per group, not per spec: itch-login's later specs restart the app
-    # on what the first one left.
-    itch|itch-*) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
+    # Once per group, not per spec (tv-itch excepted): itch-login's later
+    # specs restart the app on what the first one left.
+    itch|itch-*|tv-itch) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
     *) printf '' ;;
   esac
 }
@@ -908,7 +915,7 @@ seed_script_for_group() {
 # the run's keyring, but each starts the app on the state its own seed
 # variant writes.
 group_seeds_per_spec() {
-  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam ]]
+  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-itch ]]
 }
 
 # Runs every spec of one group against a freshly created data dir and mock.
@@ -1209,7 +1216,7 @@ EOF
     # earlier spec saved in this run's private keyring must go too, or the
     # app would restore that session. Same best-effort clear as the
     # python-import group.
-    if [[ "$spec" == */backups-[cde].spec.ts || "$spec" == */tv-startup-[acd].spec.ts || "$spec" == */tv-backups-[ce].spec.ts || "$spec" == */tv-layout.spec.ts || "$spec" == */tv-romm.spec.ts || "$spec" == */gog-*.spec.ts || "$spec" == */tv-gog-*.spec.ts || "$spec" == */epic-*.spec.ts || "$spec" == */tv-epic*.spec.ts || "$spec" == */amazon-*.spec.ts || "$spec" == */tv-amazon*.spec.ts || "$spec" == */steam-*.spec.ts || "$spec" == */tv-steam*.spec.ts || "$spec" == */itch-*.spec.ts ]] && command -v secret-tool >/dev/null 2>&1; then
+    if [[ "$spec" == */backups-[cde].spec.ts || "$spec" == */tv-startup-[acd].spec.ts || "$spec" == */tv-backups-[ce].spec.ts || "$spec" == */tv-layout.spec.ts || "$spec" == */tv-romm.spec.ts || "$spec" == */gog-*.spec.ts || "$spec" == */tv-gog-*.spec.ts || "$spec" == */epic-*.spec.ts || "$spec" == */tv-epic*.spec.ts || "$spec" == */amazon-*.spec.ts || "$spec" == */tv-amazon*.spec.ts || "$spec" == */steam-*.spec.ts || "$spec" == */tv-steam*.spec.ts || "$spec" == */itch-*.spec.ts || "$spec" == */tv-itch*.spec.ts ]] && command -v secret-tool >/dev/null 2>&1; then
       secret-tool clear service grid-launcher username romm-credential >/dev/null 2>&1 || true
     fi
     # Every Steam spec starts with an empty Steam Web API key slot (a spec

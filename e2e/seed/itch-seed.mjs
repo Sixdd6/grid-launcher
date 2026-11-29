@@ -4,6 +4,8 @@
  * (scripts/e2e.sh runs `node itch-seed.mjs <data-dir>`). The group's specs
  * share the data dir after that: `itch-login-restart` and
  * `itch-login-expired` start the app again on what `itch-login` left.
+ * `tv-itch` is seeded before each spec (`node itch-seed.mjs <data-dir>
+ * <spec>`); `tv-itch-welcome` gets a profile whose welcome isn't done.
  *
  * A profile used without a server (`offline = true`), itch.io not
  * connected, no store files: every spec signs in through the itch.io card
@@ -68,12 +70,14 @@ exit 0
   chmodSync(file, 0o755);
 }
 
+// `tv-itch-welcome`: a profile whose welcome isn't done (only the library
+// folder), so `--tv` opens on the TV welcome.
+const welcome = process.argv[3] === 'tv-itch-welcome';
 writeFileSync(
   path.join(dataDir, 'config.toml'),
   `schema_version = 1
 library_path = ${JSON.stringify(library)}
 library_layout_version = 2
-offline = true
-default_compat_tool = "GE-Proton9-20"
+${welcome ? '' : 'offline = true\n'}default_compat_tool = "GE-Proton9-20"
 `,
 );
