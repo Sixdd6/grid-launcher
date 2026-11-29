@@ -20,6 +20,8 @@ import { bumpDrives } from './storeState.svelte';
 import { card, fail, goStoreSettings, installTool, loginFinished, openInstall, playStore, startLogin, toDownloads } from './storeActions';
 import { tvFailureCard } from './storeWords';
 import { api } from '../../api';
+import { isItchNoSilent, itchNoSilentCard } from './itchWords';
+import { itchLoginEvent, itchTv, startItchSignIn } from './itchTv.svelte';
 
 /** What a notice's action does in TV mode (View takes it). */
 export function noticeAction(action: StoreNoticeAction | null, source: StoreSource | null): ToastAction | undefined {
@@ -38,6 +40,8 @@ export function noticeAction(action: StoreNoticeAction | null, source: StoreSour
     case 'open_downloads':
       return toDownloads;
     case 'try_again':
+      // itch.io's Try again starts the browser sign-in again (prototype `titStart`).
+      return { label, run: () => (src === 'itch' ? void startItchSignIn() : startLogin(src)) };
     case 'sign_in':
       return { label, run: () => startLogin(src) };
     case 'install_tool':
@@ -81,6 +85,12 @@ async function installBase(title: string, key?: string): Promise<void> {
 
 /** The card a failed installer row raises (TV mode's words; `null` when none). */
 function failureCard(e: DownloadEntry): void {
+  // An itch.io setup program with no silent mode: its card has no Retry (it would fail the same way).
+  if (isItchNoSilent(e)) {
+    const n = itchNoSilentCard(e.title);
+    pushToast(n.text, 'error', TOAST_DURATION_MS, { sub: n.sub });
+    return;
+  }
   const c = tvFailureCard(e);
   if (!c) return;
   let action: ToastAction | undefined;
@@ -99,12 +109,20 @@ export function startStoreEvents(): () => void {
   // start them; the second call shares the first).
   void initGameStores().catch(() => {});
   const offNotice = onStoreNotice((n) => {
+    // butler's download during an itch.io sign-in shows on the waiting page
+    // ("Installing butler (11 MB) meanwhile · 40%"), not as a card.
+    if (n.source === 'itch' && !n.error && itchTv.signingIn && /^Installing butler\b/.test(n.message)) return;
     pushToast(n.message, n.error ? 'error' : 'success', TOAST_DURATION_MS, {
       ...(n.detail.trim() ? { sub: n.detail.trim() } : {}),
       ...(noticeAction(n.action, n.source) ? { action: noticeAction(n.action, n.source) } : {}),
     });
   });
   const offLogin = onStoreLogin((e, wasExpired) => {
+    // itch.io signs in through the browser or an API key, never a login window.
+    if (e.source === 'itch') {
+      itchLoginEvent(e, wasExpired);
+      return;
+    }
     void loginFinished(e.source);
     if (e.outcome === 'connected') {
       const c = connectedNotice(e.source, e.username, wasExpired);

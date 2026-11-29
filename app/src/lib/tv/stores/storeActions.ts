@@ -27,6 +27,7 @@ import TvSteamPage from './TvSteamPage.svelte';
 import TvStoreLogin from './TvStoreLogin.svelte';
 import TvRefusal from './TvRefusal.svelte';
 import TvOfflineInstallPage from './TvOfflineInstallPage.svelte';
+import { openItchPage } from './itchTv.svelte';
 import TvStoreBackupPage from './TvStoreBackupPage.svelte';
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -214,6 +215,11 @@ export function goStoreSettings(): void {
 
 /** A store's page in Settings. */
 export function openStorePage(source: StoreSource): void {
+  // itch.io's page has the browser sign-in and the API key (TVItchStore).
+  if (source === 'itch') {
+    openItchPage();
+    return;
+  }
   if (managedByClient(source)) {
     void pushPage({ title: storeName(source), component: TvSteamPage, props: {} });
     return;
@@ -257,6 +263,12 @@ let login: { layer: number; source: StoreSource; done: boolean } | null = null;
  * on-screen keyboard, whose Done types into the store's page.
  */
 export function startLogin(source: StoreSource): void {
+  // itch.io has no login window: every way in opens its page, where the
+  // person picks the browser or an API key (TVItchStore README).
+  if (source === 'itch') {
+    openItchPage();
+    return;
+  }
   if (login && topLayer()?.id === login.layer) return;
   const entry = { layer: 0, source, done: false };
   login = entry;

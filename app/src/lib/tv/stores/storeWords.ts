@@ -19,6 +19,7 @@ import { inspectionView, fileName, type InspectionView } from '../../gamestores/
 import { isLive, isManagedRow, isWaitingForStore, jobAct, jobPercent } from '../../gamestores/jobs';
 import {
   canBackup,
+  canVerify,
   hasCloud as hasStoreCloud,
   hasInstaller,
   managedByClient,
@@ -52,6 +53,8 @@ import {
 import { availBlock, refreshingOwned, type StorePart } from '../../gamestores/rail';
 import { agoText, changedAt, plural, sizeGb, toolSize } from '../../gamestores/text';
 import { storePanel, type PanelAct, type StorePanel } from '../../gamestores/view';
+import { isItchGameRow, itchHiddenChip, type ItchBuildsInfo } from '../../gamestores/itch';
+import { isItchNoSilent, itchBuildFact, itchDeleteSetupWords, itchRunLines, ITCH_NO_SILENT_LINE, ITCH_NO_SILENT_SUB } from './itchWords';
 
 // ── Library: the header ─────────────────────────────────────────────────
 
@@ -75,13 +78,16 @@ export function tvCountLine(status: StoreStatus, part: StorePart, n: number, now
 export type TvChip = { key: string; text: string; bold?: string; warn?: boolean; signIn?: boolean };
 
 /** "Signed in as **sam_plays**", "Login expired · Sign in again" (focusable), "Not connected", then "Cloud saves: **on**". */
-export function tvChips(status: StoreStatus): TvChip[] {
+export function tvChips(status: StoreStatus, part: StorePart = 'installed'): TvChip[] {
   const out: TvChip[] = [];
   if (status.connection === 'connected') {
     out.push({ key: 'account', text: managedByClient(status.source) ? 'Steam account: ' : 'Signed in as ', bold: status.username });
   }
   else if (status.connection === 'expired') out.push({ key: 'login', text: 'Login expired · Sign in again', warn: true, signIn: true });
   else out.push({ key: 'off', text: 'Not connected' });
+  // itch.io › Available: how many entries GRID hides ("4 not shown"; prototype `libPaint`).
+  const hidden = status.source === 'itch' && part === 'available' && availBlock(status) === '' ? itchHiddenChip(status) : null;
+  if (hidden && out.length > 0) out.push({ key: 'hidden', text: hidden.text });
   if (hasStoreCloud(status.source) && status.cloud_saves && status.connection !== 'not_connected') {
     out.push({ key: 'cloud', text: 'Cloud saves: ', bold: 'on' });
   }
@@ -227,7 +233,8 @@ export function tvStoreButtons(o: {
   if (game.installed && game.update_version !== '' && job === null) out.push({ act: 'update', label: updateLabel(game), primary: false });
   if (game.installed) out.push({ act: 'settings', label: 'Game settings', primary: false });
   if (game.installed && job === null) {
-    out.push({ act: 'verify', label: 'Verify and repair', primary: false });
+    // No Verify and repair where the tool can't check files (butler: itch.io v1).
+    if (canVerify(game.source)) out.push({ act: 'verify', label: 'Verify and repair', primary: false });
     out.push({ act: 'uninstall', label: 'Uninstall', primary: false, danger: true });
   }
   if (o.fromDrive) out.push({ act: 'remove_drive', label: 'Remove from drive…', primary: false });
@@ -298,6 +305,8 @@ export function tvLeftLines(o: {
   drive: { name: string; game: DriveStoreGame } | null;
   /** The ready drives that hold this game. */
   onDrives: readonly string[];
+  /** itch.io: the default build and how many there are, once the install options are read. */
+  itchBuilds?: ItchBuildsInfo | null;
 }): Line[] {
   const { game } = o;
   const out: Line[] = [];
@@ -305,7 +314,8 @@ export function tvLeftLines(o: {
     out.push({ key: 'ns', segs: [{ text: `Needs ${game.not_supported}.`, b: true }, { text: ' GRID can’t install games that start through another company’s launcher.' }] });
   }
   if (game.installed) out.push({ key: 'played', segs: [{ text: 'Last played ' }, { text: o.lastPlayedAt > 0 ? agoText(o.lastPlayedAt, o.nowSeconds) : 'never', b: true }] });
-  out.push({ key: 'runs', segs: runsSegs(game, o.compat) });
+  if (game.source === 'itch') out.push(...itchRunLines(game, o.itchBuilds ?? null));
+  else out.push({ key: 'runs', segs: runsSegs(game, o.compat) });
   if (hasStoreCloud(game.source) && game.installed) {
     let segs: Seg[];
     if (game.cloud === 'conflict') segs = [{ text: 'Cloud save conflict.', b: true, warn: true }, { text: ' See Cloud saves.' }];
@@ -373,11 +383,16 @@ export function tvTabStep(tabs: readonly TvTab[], cur: TvTab, d: -1 | 1): TvTab 
 }
 
 /** Overview's facts: Store, Developer, Release, Size, Version ("v2.1 · GOG v2.2"; none for Amazon). */
-export function tvFacts(game: StoreGame): { term: string; value: string }[] {
+export function tvFacts(game: StoreGame, itchDefaultFile = ''): { term: string; value: string }[] {
   const name = storeName(game.source);
   const out = [{ term: 'Store', value: name }];
   if (game.developer.trim()) out.push({ term: 'Developer', value: game.developer });
   if (game.year.trim()) out.push({ term: 'Release', value: game.year });
+  // itch.io: the build's file name, before Size (prototype `sdetails`).
+  if (game.source === 'itch') {
+    const file = itchBuildFact(game, itchDefaultFile);
+    if (file !== '') out.push({ term: 'Build', value: file });
+  }
   // Steam's API gives no download size: a Steam game not installed has no Size (never guessed).
   if (game.installed || !managedByClient(game.source)) {
     out.push({ term: 'Size', value: sizeGb(game.installed && game.disk_bytes > 0 ? game.disk_bytes : game.download_bytes) });
@@ -673,6 +688,7 @@ export function isStoreRow(e: DownloadEntry): boolean {
 /** A store row's line: the GameStores card's words (backup rows their own). */
 export function tvStoreLine(e: DownloadEntry, compat: string, version = ''): string {
   if (e.kind === 'backup_store_game') return storeBackupLine(e);
+  if (isItchNoSilent(e)) return ITCH_NO_SILENT_LINE;
   return storeEntryLine(e, { compat, version });
 }
 
@@ -690,11 +706,12 @@ export type StoreRowAct = 'cancel' | 'retry' | 'delete_installer' | 'dismiss' | 
  */
 export function deletesInstaller(e: DownloadEntry): boolean {
   if (silentFailureReason(e) === null) return false;
-  return e.kind === 'store_installer' || e.job === 'game';
+  return e.kind === 'store_installer' || e.job === 'game' || isItchGameRow(e);
 }
 
 /** Delete installer asks first. */
 export function deleteInstallerWords(e: DownloadEntry): { title: string; body: string; ok: string } {
+  if (isItchGameRow(e)) return itchDeleteSetupWords(e.title);
   const what = e.kind === 'store_installer' ? 'The installer file and its parts are deleted from this computer.' : 'The downloaded installer is deleted from this computer.';
   return { title: `Delete ${e.title}’s installer?`, body: `${what} This can’t be undone.`, ok: 'Delete installer' };
 }
@@ -705,6 +722,13 @@ export function tvStoreActions(e: DownloadEntry, gameTitle: string | null): { ac
   // Waiting for Steam to start: Stop waiting, then Open <game>.
   if (isWaitingForStore(e)) {
     out.push({ act: 'stop_waiting', label: STOP_WAITING });
+    if (gameTitle) out.push({ act: 'open', label: `Open ${gameTitle}` });
+    return out;
+  }
+  // An itch.io setup program with no silent mode: no Retry (it would fail
+  // the same way; TV never opens a setup window).
+  if (isItchNoSilent(e)) {
+    out.push({ act: 'delete_installer', label: 'Delete setup program', danger: true }, { act: 'dismiss', label: 'Dismiss' });
     if (gameTitle) out.push({ act: 'open', label: `Open ${gameTitle}` });
     return out;
   }
@@ -728,6 +752,7 @@ export function tvStoreRowA(e: DownloadEntry): string {
 
 /** The list's line: "GOG · Update". */
 export function tvStoreListSub(e: DownloadEntry): string {
+  if (isItchNoSilent(e)) return ITCH_NO_SILENT_SUB;
   if (isWaitingForStore(e)) return WAITING_SHEET_SUB;
   const src = entrySource(e);
   const parts = [src ? storeName(src) : e.platform.trim(), tvStoreKind(e)];

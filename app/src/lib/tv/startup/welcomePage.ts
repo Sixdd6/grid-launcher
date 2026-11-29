@@ -6,6 +6,7 @@
 // desktop cards' words differ, desktop's win (decision 17).
 import type { RommStatus, StoreSource, StoreStatus } from '../../api';
 import { isEnabledStore, storeName } from '../../gamestores/marks';
+import { ITCH_WELCOME_SUB } from '../../gamestores/itch';
 import { STOREFRONT_ORDER, type Storefront } from '../../romm/order';
 import { rommHost, WELCOME_ROMM_ROW } from '../../romm/words';
 import { storeRowPill, storeRowSub } from '../stores/storeWords';
@@ -57,6 +58,7 @@ export type WelcomeRow = {
 
 /** The store rows' lines while not connected (desktop's words). */
 export function storeOffLine(source: StoreSource): string {
+  if (source === 'itch') return ITCH_WELCOME_SUB;
   return source === 'steam' ? 'Installed Steam games show as soon as Steam is set up here.' : `Sign in on ${storeName(source)}'s own page. GRID never sees your password.`;
 }
 

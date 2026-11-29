@@ -110,7 +110,7 @@
       <span class="cnt" data-testid="tv-lib-count">{tvCountLine(status, part, games.length, nowSeconds)}</span>
     </div>
     <div class="vh-row" data-nav="h" id="store-h-row">
-      {#each tvChips(status) as c (c.key)}
+      {#each tvChips(status, part) as c (c.key)}
         {#if c.signIn}
           <TvChip k="sh-login" warn al="Sign in again" testId="tv-store-chip-login" onA={() => startLogin(source)}>{c.text}</TvChip>
         {:else}

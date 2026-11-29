@@ -13,7 +13,8 @@
   // which reads Show in Steam (with the "Uninstall it in Steam" box) while
   // GRID watches for Steam to remove the game.
   import { tick } from 'svelte';
-  import { api, type DriveStoreGame, type StoreCloudState, type StoreGame } from '../../api';
+  import { api, type DriveStoreGame, type StoreCloudState, type StoreGame, type StoreInstallOptions } from '../../api';
+  import { itchBuildsInfo, itchDefaultBuild } from '../../gamestores/itch';
   import { descriptionParagraphs } from '../../gamestores/details';
   import { liveJobFor } from '../../gamestores/jobs';
   import { canBackup, hasStoreCloud, managedByClient, storeName } from '../../gamestores/marks';
@@ -141,6 +142,23 @@
     loadCloud();
   });
 
+  // itch.io: the builds a game not installed offers (its default build's line and file, "3 builds to choose from").
+  let itchOpts = $state<StoreInstallOptions | null>(null);
+  let itchNeedsOpts = $derived(game?.source === 'itch' && !game.installed);
+  $effect(() => {
+    if (!itchNeedsOpts) return;
+    let cancelled = false;
+    api
+      .storeInstallOptions(gameKey)
+      .then((o) => {
+        if (!cancelled) itchOpts = o;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  });
+
   let nowSeconds = $derived.by(() => {
     void game;
     void cloud;
@@ -178,6 +196,7 @@
           compat: defaultCompat(),
           drive: fromDrive && drive && driveGame ? { name: drive.name, game: driveGame } : null,
           onDrives,
+          itchBuilds: itchOpts ? itchBuildsInfo(itchOpts) : null,
         })
       : [],
   );
@@ -380,7 +399,7 @@
               {/if}
             </div>
             <dl class="facts" data-testid="tv-det-facts">
-              {#each tvFacts(game) as f (f.term)}
+              {#each tvFacts(game, itchOpts ? (itchDefaultBuild(itchOpts)?.file_name ?? '') : '') as f (f.term)}
                 <div><dt>{f.term}</dt><dd>{f.value}</dd></div>
               {/each}
             </dl>

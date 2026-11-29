@@ -7,7 +7,8 @@
   // "22.0 GB to download · 412 GB free on /home" and Install, which Start
   // presses from anywhere.
   import { api, type StoreInstallOptions } from '../../api';
-  import { initialChoice, installRequest, installSizes, optionsForStore, type InstallChoice } from '../../gamestores/install';
+  import { chosenVersion, initialChoice, installRequest, installSizes, optionsForStore, type InstallChoice } from '../../gamestores/install';
+  import { ITCH_BUILD_NOTE, itchBuildChoices, itchSetupNoteTv, isSetupBuild } from './itchWords';
   import { storeName, storeOfKey } from '../../gamestores/marks';
   import { sizeGb } from '../../gamestores/text';
   import { gameStores } from '../../stores/gameStores.svelte';
@@ -63,7 +64,33 @@
     if (error) return [{ kind: 'note', key: 'err', text: error, err: true }];
     if (!opts || !choice) return [{ kind: 'note', key: 'loading', text: 'Reading the game’s versions…' }];
     const c = choice;
-    if (opts.versions.length > 1) {
+    if (game.source === 'itch') {
+      // itch.io (TVItchStore README § Install page): Build, one radio per
+      // build or one info row, the extras note, the setup-program note.
+      R.push({ kind: 'heading', key: 'h-build', text: 'Build' });
+      const o = opts;
+      const choices = itchBuildChoices(o, c.uploadId);
+      for (const b of choices) {
+        if (b.kind === 'single') R.push({ kind: 'info', key: 'build', label: b.label, sub: b.sub, value: b.value });
+        else
+          R.push({
+            kind: 'row',
+            key: `build-${b.id}`,
+            label: b.label,
+            muted: b.recommended ? ' · recommended' : undefined,
+            sub: b.sub,
+            radio: b.on,
+            al: 'Choose',
+            run: () => {
+              const v = o.versions.find((x, i) => (x.upload_id ?? String(i)) === b.id);
+              c.uploadId = b.id;
+              if (v) c.platform = v.platform;
+            },
+          });
+      }
+      if (choices.length > 1) R.push({ kind: 'note', key: 'build-note', text: ITCH_BUILD_NOTE });
+      if (isSetupBuild(chosenVersion(o, c))) R.push({ kind: 'note', key: 'setup-note', text: itchSetupNoteTv(c.compatTool) });
+    } else if (opts.versions.length > 1) {
       R.push({ kind: 'heading', key: 'h-ver', text: 'Version' });
       for (const p of ['linux', 'windows'] as const) {
         const v = opts.versions.find((x) => x.platform === p);
@@ -136,7 +163,7 @@
 {#if game}
   <TvRowsPage
     title={`Install ${game.title}`}
-    sub={`${storeName(game.source)} · ${sizeGb(opts?.versions.find((v) => v.platform === choice?.platform)?.download_bytes ?? game.download_bytes)} download`}
+    sub={`${storeName(game.source)} · ${sizeGb((opts && choice ? chosenVersion(opts, choice)?.download_bytes : undefined) ?? game.download_bytes)} download`}
     {rows}
     {main}
     testId="tv-store-install"

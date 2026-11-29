@@ -51,8 +51,9 @@
       return;
     }
     const source = r.id as StoreSource;
-    if (source === 'steam') {
-      openStorePage('steam');
+    // Steam and itch.io have their own pages (itch.io: the browser or an API key).
+    if (source === 'steam' || (source === 'itch' && !r.connected)) {
+      openStorePage(source);
       return;
     }
     if (!r.connected) {
