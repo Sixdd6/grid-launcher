@@ -93,6 +93,11 @@ pub struct Build {
 #[serde(rename_all = "camelCase", default)]
 pub struct Upload {
     pub id: i64,
+    /// `hosted`, `build` or `external`; butler refuses known-bad external
+    /// hosts early from `storage` and `host`, so `Install.Queue` must pass
+    /// them back.
+    pub storage: String,
+    pub host: String,
     pub filename: String,
     pub display_name: String,
     pub size: i64,

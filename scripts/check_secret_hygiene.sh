@@ -22,7 +22,11 @@ cd "$(dirname "$0")/.."
 # (nile has no stdin or environment path for them).
 # `stores/steam/api.rs` is on it for the Steam Web API key, which only goes
 # into a request's query at send time (Steam has no header form).
-allowed_files=("crates/grid-core/src/secrets.rs" "crates/grid-core/src/romm/mod.rs" "crates/grid-core/src/autoconfig/mod.rs" "crates/grid-core/src/retroachievements.rs" "crates/grid-core/tests/ra_login.rs" "crates/grid-core/src/stores/gog/auth.rs" "crates/grid-core/src/stores/gog/api.rs" "crates/grid-core/src/stores/runner.rs" "crates/grid-core/src/stores/epic/launch.rs" "crates/grid-core/src/stores/amazon/auth.rs" "crates/grid-core/src/stores/steam/api.rs")
+# `stores/itch/butlerd.rs` is on it for the butlerd RPC secret, the itch API
+# key and the OAuth code and verifier, exposed only while the JSON-RPC wire
+# line is serialized (`wire_text`); butler keeps the credential in its own
+# butler.db (the store-token exception in AGENTS.md, decided 2026-11-28).
+allowed_files=("crates/grid-core/src/secrets.rs" "crates/grid-core/src/romm/mod.rs" "crates/grid-core/src/autoconfig/mod.rs" "crates/grid-core/src/retroachievements.rs" "crates/grid-core/tests/ra_login.rs" "crates/grid-core/src/stores/gog/auth.rs" "crates/grid-core/src/stores/gog/api.rs" "crates/grid-core/src/stores/runner.rs" "crates/grid-core/src/stores/epic/launch.rs" "crates/grid-core/src/stores/amazon/auth.rs" "crates/grid-core/src/stores/steam/api.rs" "crates/grid-core/src/stores/itch/butlerd.rs")
 allowed_args=()
 for f in "${allowed_files[@]}"; do
   allowed_args+=(-e "$f")
