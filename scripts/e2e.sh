@@ -500,6 +500,7 @@ gog_pid=""
 epic_pid=""
 amazon_pid=""
 steam_pid=""
+itch_pid=""
 # Set by the INT/TERM handler below so cleanup() can force a nonzero exit
 # even when the interrupted command itself happened to leave $? at 0.
 signal_caught=""
@@ -605,6 +606,13 @@ stop_steam() {
   steam_pid=""
 }
 
+stop_itch() {
+  [[ -n "$itch_pid" ]] || return 0
+  kill -TERM "$itch_pid" 2>/dev/null
+  wait "$itch_pid" 2>/dev/null
+  itch_pid=""
+}
+
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
@@ -624,6 +632,7 @@ cleanup() {
   stop_epic
   stop_amazon
   stop_steam
+  stop_itch
   if run_dir_is_safe; then
     kill_run_processes TERM
     sleep 1
@@ -815,6 +824,14 @@ group_needs_amazon() {
 # e2e build then reads none, so no real Steam on the runner leaks in).
 group_needs_steam() {
   [[ "$1" == "steam" || "$1" == steam-* || "$1" == tv-steam* ]]
+}
+
+# Stage groups that run the mock itch.io (mock-romm/mock-itch.mjs) and the
+# fake butler. Every other group points itch at the dead loopback address.
+# No group matches yet: the itch specs come with docs/stores-itch-plan.md
+# Phase 5 (itch-login, itch-library, itch-secrets, tv-itch).
+group_needs_itch() {
+  [[ "$1" == "itch" || "$1" == itch-* || "$1" == tv-itch* ]]
 }
 
 group_needs_forge() {
@@ -1121,6 +1138,36 @@ EOF
     printf 'e2e: mock Steam at %s\n' "$steam_url"
   fi
 
+  # The mock itch.io, for the itch groups. Same lifecycle as the mock Steam.
+  local itch_url=""
+  attempt_itch_log=""
+  if group_needs_itch "$name"; then
+    attempt_itch_log="$LOG_DIR/$name-attempt-$attempt.itch.log"
+    rm -f "$attempt_itch_log" "$E2E_DIR/last-run-itch-requests.log"
+    ( cd "$E2E_DIR" && exec node mock-romm/mock-itch.mjs --port 0 ) >"$attempt_itch_log" 2>&1 &
+    itch_pid=$!
+    for _ in $(seq 1 100); do
+      itch_url="$(sed -n 's/^MOCK_ITCH_URL=\(http[^ ]*\).*/\1/p' "$attempt_itch_log" 2>/dev/null | head -n1)"
+      [[ -n "$itch_url" ]] && break
+      kill -0 "$itch_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [[ -z "$itch_url" ]]; then
+      printf 'e2e: mock itch did not report a URL\n' >&2
+      tail -n 40 "$attempt_itch_log" >&2
+      stop_itch
+      stop_steam
+      stop_amazon
+      stop_epic
+      stop_gog
+      stop_forge
+      stop_mock
+      attempt_failed_stage="$name (mock itch)"
+      return 1
+    fi
+    printf 'e2e: mock itch at %s\n' "$itch_url"
+  fi
+
   local spec stage wdio_log out_dir rc
   for spec in $specs; do
     stage="$name/$(basename "$spec")"
@@ -1236,6 +1283,19 @@ EOF
         export E2E_STEAM_URL="$DEAD_FORGE_URL"
         unset E2E_FAKE_STEAM E2E_STEAM_ROOT E2E_STEAM_ARGV_FILE
       fi
+      # The itch base (wdio.conf.ts turns it into
+      # GRID_LAUNCHER_E2E_ITCH_BASE) and butler: the mock itch and the fake
+      # butler for the itch groups; else the dead loopback address and no
+      # butler override.
+      if [[ -n "$itch_url" ]]; then
+        export E2E_ITCH_URL="$itch_url"
+        export E2E_FAKE_BUTLER="$E2E_DIR/fake-tools/butler.mjs"
+        # The fake butler appends each run's argv here (fake-tools/butler.mjs).
+        export E2E_BUTLER_ARGV_FILE="$data_dir/butler-argv.log"
+      else
+        export E2E_ITCH_URL="$DEAD_FORGE_URL"
+        unset E2E_FAKE_BUTLER E2E_BUTLER_ARGV_FILE
+      fi
       if [[ -n "$forge_url" ]]; then
         # wdio.conf.ts forwards both into the app process: the first is what
         # launch/forge.rs's e2e redirect reads, the second is where the
@@ -1338,6 +1398,7 @@ EOF
   stop_epic
   stop_amazon
   stop_steam
+  stop_itch
   [[ -n "$attempt_gog_log" && -f "$E2E_DIR/last-run-gog-requests.log" ]] &&
     cp "$E2E_DIR/last-run-gog-requests.log" "$LOG_DIR/$name-attempt-$attempt.gog-requests.log"
   [[ -n "$attempt_epic_log" && -f "$E2E_DIR/last-run-epic-requests.log" ]] &&
@@ -1346,6 +1407,8 @@ EOF
     cp "$E2E_DIR/last-run-amazon-requests.log" "$LOG_DIR/$name-attempt-$attempt.amazon-requests.log"
   [[ -n "$attempt_steam_log" && -f "$E2E_DIR/last-run-steam-requests.log" ]] &&
     cp "$E2E_DIR/last-run-steam-requests.log" "$LOG_DIR/$name-attempt-$attempt.steam-requests.log"
+  [[ -n "$attempt_itch_log" && -f "$E2E_DIR/last-run-itch-requests.log" ]] &&
+    cp "$E2E_DIR/last-run-itch-requests.log" "$LOG_DIR/$name-attempt-$attempt.itch-requests.log"
   [[ -f "$attempt_request_log" ]] && cp "$attempt_request_log" "$LOG_DIR/$name-attempt-$attempt.requests.log"
   [[ -n "$attempt_forge_request_log" && -f "$attempt_forge_request_log" ]] &&
     cp "$attempt_forge_request_log" "$LOG_DIR/$name-attempt-$attempt.forge-requests.log"
