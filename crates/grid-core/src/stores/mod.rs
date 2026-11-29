@@ -1,4 +1,4 @@
-//! External game stores (GOG, Epic, Amazon, Steam): the shared identity
+//! External game stores (GOG, Epic, Amazon, Steam, itch.io): the shared identity
 //! model. See `docs/external-stores-plan.md` and SPEC.md "Game stores".
 //!
 //! Phase 0 holds only the identity types every layer agrees on:
@@ -19,6 +19,8 @@
 //! [`SaveConflict`]), and one folder per source: `gog`, `offline` (GOG
 //! offline installers), `epic` (Phase 2), `amazon` (Phase 3) and `steam`
 //! (Phase 4: no tool; Steam's own files, the Web API and `steam://` links).
+//! `itch` is itch.io's (`docs/stores-itch-plan.md`); its Phase 0 holds
+//! only the contracts, and the app keeps the store hidden.
 //! [`StoreError`] is every store operation's error.
 //!
 //! Secrets: the tools' own token files live under `<data_dir>/stores/` (the
@@ -35,6 +37,7 @@ pub mod amazon;
 pub mod art;
 pub mod epic;
 pub mod gog;
+pub mod itch;
 pub mod offline;
 pub mod paths;
 pub mod progress;
@@ -82,15 +85,17 @@ pub enum StoreKind {
     Epic,
     Amazon,
     Steam,
+    Itch,
 }
 
 impl StoreKind {
     /// Every store, in the order the plan ships them.
-    pub const ALL: [StoreKind; 4] = [
+    pub const ALL: [StoreKind; 5] = [
         StoreKind::Gog,
         StoreKind::Epic,
         StoreKind::Amazon,
         StoreKind::Steam,
+        StoreKind::Itch,
     ];
 
     /// The stable lowercase id: the registry's `source` value and the
@@ -101,23 +106,27 @@ impl StoreKind {
             StoreKind::Epic => "epic",
             StoreKind::Amazon => "amazon",
             StoreKind::Steam => "steam",
+            StoreKind::Itch => "itch",
         }
     }
 
     /// The platform name a store row carries in the registry (and that the
-    /// Library shows): "GOG", "Epic Games", "Amazon Games", "Steam".
+    /// Library shows): "GOG", "Epic Games", "Amazon Games", "Steam",
+    /// "itch.io".
     pub fn platform_name(self) -> &'static str {
         match self {
             StoreKind::Gog => "GOG",
             StoreKind::Epic => "Epic Games",
             StoreKind::Amazon => "Amazon Games",
             StoreKind::Steam => "Steam",
+            StoreKind::Itch => "itch.io",
         }
     }
 
     /// Whether GRID launches this store's rows itself, from the native
     /// launch columns (`launch::native::build_native_command`). Steam games
-    /// launch through the Steam client instead.
+    /// launch through the Steam client instead; itch.io games launch
+    /// natively (GRID runs the target butler finds, not butlerd's Launch).
     pub fn launches_natively(self) -> bool {
         !matches!(self, StoreKind::Steam)
     }
@@ -249,7 +258,7 @@ impl<'de> serde::Deserialize<'de> for GameSource {
 
 /// One game's identity. RomM paths keep their `rom_id`; a store product is
 /// its store plus the store's own product id (GOG product id, Epic app
-/// name, Amazon product id, Steam app id).
+/// name, Amazon product id, Steam app id, itch.io game id).
 ///
 /// The string form is stable and is also the serde form: `romm:<rom_id>`
 /// or `<store>:<store_id>`. A store id may itself contain `:`; only the
@@ -365,6 +374,7 @@ mod tests {
                 "amazon:amzn1.adg:x",
             ),
             (GameKey::store(StoreKind::Steam, "620"), "steam:620"),
+            (GameKey::store(StoreKind::Itch, "48"), "itch:48"),
         ];
         for (key, text) in cases {
             assert_eq!(key.to_string(), text);
@@ -378,7 +388,7 @@ mod tests {
     #[test]
     fn bad_strings_are_refused() {
         for bad in [
-            "", "romm", "romm:", "romm:abc", "itch:5", "gog:", ":5", "123",
+            "", "romm", "romm:", "romm:abc", "humble:5", "itch:", "gog:", ":5", "123",
         ] {
             assert!(bad.parse::<GameKey>().is_err(), "{bad:?} parsed");
         }
@@ -404,6 +414,11 @@ mod tests {
         assert_eq!(StoreKind::Epic.platform_name(), "Epic Games");
         assert_eq!(StoreKind::Amazon.platform_name(), "Amazon Games");
         assert_eq!(StoreKind::Steam.platform_name(), "Steam");
+        assert_eq!(StoreKind::Itch.platform_name(), "itch.io");
+        assert_eq!(StoreKind::Itch.as_str(), "itch");
+        assert_eq!(StoreKind::parse("itch"), Some(StoreKind::Itch));
+        assert!(StoreKind::ALL.contains(&StoreKind::Itch));
+        assert!(StoreKind::Itch.launches_natively());
         assert!(StoreKind::Gog.launches_natively());
         assert!(!StoreKind::Steam.launches_natively());
         assert_eq!(GameSource::parse("romm"), Some(GameSource::Romm));

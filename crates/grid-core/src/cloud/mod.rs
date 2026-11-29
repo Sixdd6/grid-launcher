@@ -136,7 +136,7 @@ mod store_gate_tests {
             assert!(!romm_cloud_applies_to_row(&row), "{kind}");
         }
         // An unknown source is not RomM either.
-        assert!(!romm_cloud_applies("itch"));
+        assert!(!romm_cloud_applies("humble"));
         assert!(romm_cloud_applies_to_row(&InstalledGame::default()));
     }
 }

@@ -1,5 +1,5 @@
 //! The GRID-managed store tools (heroic-gogdl for GOG, legendary for Epic,
-//! nile for Amazon):
+//! nile for Amazon, butler for itch.io):
 //! their pinned releases and SHA-256s, the install that checks them, and
 //! the command that starts one.
 //!
@@ -13,6 +13,14 @@
 //! Python 3.10 floor as GRID's umu-launcher
 //! ([`crate::launch::umu::MIN_PYTHON`]); every nile asset is a frozen
 //! PyInstaller binary, run as itself.
+//!
+//! butler is the one archive tool: broth serves a zip (the executable and
+//! its 7-zip libraries), pinned by the zip's own SHA-256 and size
+//! (`docs/stores-itch-plan.md` "Spike results"). [`install_tool`] checks
+//! the zip exactly like a single-file asset, extracts the listed files into
+//! the tool folder, deletes the zip, and writes [`ARCHIVE_MARKER`] last;
+//! [`installed_path`] trusts the folder only when that marker names the
+//! pinned zip's digest and every listed file is there.
 
 use std::fs;
 use std::io::Write as _;
@@ -33,6 +41,7 @@ pub enum StoreTool {
     Gogdl,
     Legendary,
     Nile,
+    Butler,
 }
 
 impl StoreTool {
@@ -43,18 +52,21 @@ impl StoreTool {
             StoreTool::Gogdl => "gogdl",
             StoreTool::Legendary => "legendary",
             StoreTool::Nile => "nile",
+            StoreTool::Butler => "butler",
         }
     }
 
     /// The e2e override variable naming a fake tool
     /// (`GRID_LAUNCHER_E2E_TOOL_GOGDL`, `GRID_LAUNCHER_E2E_TOOL_LEGENDARY`,
-    /// `GRID_LAUNCHER_E2E_TOOL_NILE`), read only with the `e2e` feature.
+    /// `GRID_LAUNCHER_E2E_TOOL_NILE`, `GRID_LAUNCHER_E2E_TOOL_BUTLER`), read
+    /// only with the `e2e` feature.
     #[cfg(feature = "e2e")]
     pub fn e2e_env(self) -> &'static str {
         match self {
             StoreTool::Gogdl => "GRID_LAUNCHER_E2E_TOOL_GOGDL",
             StoreTool::Legendary => "GRID_LAUNCHER_E2E_TOOL_LEGENDARY",
             StoreTool::Nile => "GRID_LAUNCHER_E2E_TOOL_NILE",
+            StoreTool::Butler => "GRID_LAUNCHER_E2E_TOOL_BUTLER",
         }
     }
 }
@@ -69,7 +81,22 @@ pub enum AssetLauncher {
     Python3,
 }
 
-/// One upstream release asset, for one OS and architecture.
+/// What a downloaded asset is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetForm {
+    /// The asset is the tool itself (`file_name` is what runs).
+    File,
+    /// A zip holding the tool: `files` (plain names at the zip's root) are
+    /// extracted into the tool folder and `executable`, one of them, is
+    /// what runs. The zip itself is deleted after the extraction.
+    Zip {
+        executable: &'static str,
+        files: &'static [&'static str],
+    },
+}
+
+/// One upstream release asset, for one OS and architecture. `sha256` and
+/// `size` are the downloaded file's (for an [`AssetForm::Zip`], the zip's).
 #[derive(Debug, PartialEq, Eq)]
 pub struct PinnedAsset {
     pub os: &'static str,
@@ -79,7 +106,13 @@ pub struct PinnedAsset {
     pub sha256: &'static str,
     pub size: u64,
     pub launcher: AssetLauncher,
+    pub form: AssetForm,
 }
+
+/// The file in an archive tool's folder that records which zip its files
+/// came from: the pinned SHA-256, written only after every file was
+/// extracted. [`installed_path`] checks it.
+pub const ARCHIVE_MARKER: &str = ".grid-archive-sha256";
 
 /// A tool's pinned release.
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +137,7 @@ macro_rules! gogdl_asset {
             sha256: $sha,
             size: $size,
             launcher: $launcher,
+            form: AssetForm::File,
         }
     };
 }
@@ -180,6 +214,7 @@ macro_rules! legendary_asset {
             sha256: $sha,
             size: $size,
             launcher: $launcher,
+            form: AssetForm::File,
         }
     };
 }
@@ -259,6 +294,7 @@ macro_rules! nile_asset {
             sha256: $sha,
             size: $size,
             launcher: AssetLauncher::Direct,
+            form: AssetForm::File,
         }
     };
 }
@@ -315,12 +351,83 @@ static NILE_PIN: ToolPin = ToolPin {
     assets: &NILE_ASSETS,
 };
 
+/// The files broth's Linux butler zip holds.
+const BUTLER_UNIX_FILES: &[&str] = &["butler", "7z.so", "libc7zip.so"];
+/// The files broth's Windows butler zip holds.
+const BUTLER_WINDOWS_FILES: &[&str] = &["butler.exe", "7z.dll", "c7zip.dll"];
+
+macro_rules! butler_asset {
+    ($os:literal, $arch:literal, $channel:literal, $sha:literal, $size:literal, $exe:literal, $files:expr) => {
+        PinnedAsset {
+            os: $os,
+            arch: $arch,
+            url: concat!(
+                "https://broth.itch.zone/butler/",
+                $channel,
+                "/15.32.0/archive/default"
+            ),
+            file_name: concat!("butler-", $channel, "-15.32.0.zip"),
+            sha256: $sha,
+            size: $size,
+            launcher: AssetLauncher::Direct,
+            form: AssetForm::Zip {
+                executable: $exe,
+                files: $files,
+            },
+        }
+    };
+}
+
+/// butler 15.32.0, from itch's broth (latest stable on 2026-11-28). broth
+/// publishes no SHA-256: these were computed from the downloaded zips
+/// (`docs/stores-itch-plan.md` "Spike results"). The URL answers with a
+/// 307 to a signed URL, so the download follows redirects. There is no
+/// Windows arm64 or macOS build. The Linux binary needs glibc 2.29.
+static BUTLER_ASSETS: [PinnedAsset; 3] = [
+    butler_asset!(
+        "linux",
+        "x86_64",
+        "linux-amd64",
+        "2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5",
+        10734695,
+        "butler",
+        BUTLER_UNIX_FILES
+    ),
+    butler_asset!(
+        "linux",
+        "aarch64",
+        "linux-arm64",
+        "4f2da37785fd9cbc15052427490e4e4f5cd735a019f21554d6273fa9a3490152",
+        9894472,
+        "butler",
+        BUTLER_UNIX_FILES
+    ),
+    butler_asset!(
+        "windows",
+        "x86_64",
+        "windows-amd64",
+        "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878",
+        10857018,
+        "butler.exe",
+        BUTLER_WINDOWS_FILES
+    ),
+];
+
+static BUTLER_PIN: ToolPin = ToolPin {
+    tool: StoreTool::Butler,
+    version: "15.32.0",
+    license: "MIT",
+    source_url: "https://github.com/itchio/butler",
+    assets: &BUTLER_ASSETS,
+};
+
 /// The tool's pinned release.
 pub fn pin(tool: StoreTool) -> &'static ToolPin {
     match tool {
         StoreTool::Gogdl => &GOGDL_PIN,
         StoreTool::Legendary => &LEGENDARY_PIN,
         StoreTool::Nile => &NILE_PIN,
+        StoreTool::Butler => &BUTLER_PIN,
     }
 }
 
@@ -357,22 +464,44 @@ fn e2e_override(tool: StoreTool) -> Option<PathBuf> {
     }
 }
 
-/// The installed tool's executable, `None` when it is not installed (or
-/// the file there is not the pinned size). With the `e2e` feature,
+/// The installed tool's executable, `None` when it is not installed. A
+/// single-file tool is installed when its file has the pinned size; an
+/// archive tool when [`ARCHIVE_MARKER`] names the pinned zip's SHA-256 and
+/// every file the zip holds is in the folder. With the `e2e` feature,
 /// `GRID_LAUNCHER_E2E_TOOL_<TOOL>` names a fake tool.
 pub fn installed_path(data_dir: &Path, tool: StoreTool) -> Option<PathBuf> {
     if let Some(fake) = e2e_override(tool) {
         return Some(fake);
     }
-    let asset = host_asset(tool)?;
-    let path = paths::tool_dir(data_dir, tool).join(asset.file_name);
-    let meta = fs::metadata(&path).ok()?;
-    (meta.is_file() && meta.len() == asset.size).then_some(path)
+    installed_asset_path(&paths::tool_dir(data_dir, tool), host_asset(tool)?)
+}
+
+/// [`installed_path`]'s check of `asset` in the tool folder `dir`.
+fn installed_asset_path(dir: &Path, asset: &PinnedAsset) -> Option<PathBuf> {
+    match asset.form {
+        AssetForm::File => {
+            let path = dir.join(asset.file_name);
+            let meta = fs::metadata(&path).ok()?;
+            (meta.is_file() && meta.len() == asset.size).then_some(path)
+        }
+        AssetForm::Zip { executable, files } => {
+            let marker = fs::read_to_string(dir.join(ARCHIVE_MARKER)).ok()?;
+            if !marker.trim().eq_ignore_ascii_case(asset.sha256) {
+                return None;
+            }
+            if !files.iter().all(|name| dir.join(name).is_file()) {
+                return None;
+            }
+            Some(dir.join(executable))
+        }
+    }
 }
 
 /// Downloads the host asset into the tool's folder and checks its SHA-256
 /// and size. A mismatch deletes the file and fails with
-/// [`StoreError::Refused`]. `progress(done, total)`.
+/// [`StoreError::Refused`]. An archive asset is then extracted
+/// ([`install_archive`]). `http` must follow redirects (broth answers
+/// butler's URL with a 307). `progress(done, total)`.
 pub async fn install_tool(
     http: &reqwest::Client,
     data_dir: &Path,
@@ -393,6 +522,9 @@ pub async fn install_tool(
     })?;
     let dir = paths::tool_dir(data_dir, tool);
     paths::ensure_private_dir(&dir).map_err(|e| io_refusal(tool, &e))?;
+    if let AssetForm::Zip { executable, files } = asset.form {
+        return install_archive(http, &dir, asset, executable, files, tool, progress).await;
+    }
     let dest = dir.join(asset.file_name);
     download_verified(
         http,
@@ -410,6 +542,110 @@ pub async fn install_tool(
     };
     made.map_err(|e| io_refusal(tool, &e))?;
     Ok(dest)
+}
+
+/// Installs an [`AssetForm::Zip`] asset into `dir` (which exists): the
+/// old marker goes first, so a failed install never looks installed; the
+/// zip is downloaded and verified like any asset; its listed files are
+/// extracted (the executable 0700, the rest 0600); the zip is deleted; and
+/// the marker is written last. Answers the executable's path.
+async fn install_archive(
+    http: &reqwest::Client,
+    dir: &Path,
+    asset: &PinnedAsset,
+    executable: &str,
+    files: &[&str],
+    tool: StoreTool,
+    progress: &mut (dyn FnMut(u64, u64) + Send),
+) -> Result<PathBuf, StoreError> {
+    let marker = dir.join(ARCHIVE_MARKER);
+    match fs::remove_file(&marker) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io_refusal(tool, &error)),
+    }
+    let zip_path = dir.join(asset.file_name);
+    download_verified(
+        http,
+        asset.url,
+        &zip_path,
+        asset.sha256,
+        asset.size,
+        tool,
+        progress,
+    )
+    .await?;
+    let extracted = extract_listed(&zip_path, dir, executable, files, tool);
+    let _ = fs::remove_file(&zip_path);
+    extracted?;
+    write_marker(&marker, asset.sha256).map_err(|e| io_refusal(tool, &e))?;
+    Ok(dir.join(executable))
+}
+
+/// Extracts the entries of the zip at `zip_path` named in `files` (plain
+/// names at the zip's root) into `dir`, each through a `.part` file. Any
+/// other entry is ignored. A listed file missing from the zip (or not a
+/// plain file) fails, and then every file this call extracted is deleted.
+fn extract_listed(
+    zip_path: &Path,
+    dir: &Path,
+    executable: &str,
+    files: &[&str],
+    tool: StoreTool,
+) -> Result<(), StoreError> {
+    let broken = || {
+        StoreError::Refused(format!(
+            "The {} download isn't the archive GRID expected.",
+            tool.name()
+        ))
+    };
+    let file = fs::File::open(zip_path).map_err(|e| io_refusal(tool, &e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| broken())?;
+    let mut done: Vec<PathBuf> = Vec::new();
+    let mut result = Ok(());
+    for name in files {
+        let mut entry = match archive.by_name(name) {
+            Ok(entry) if entry.is_file() => entry,
+            _ => {
+                result = Err(broken());
+                break;
+            }
+        };
+        let dest = dir.join(name);
+        let part = dir.join(format!("{name}.part"));
+        let copied = (|| {
+            let mut out = fs::File::create(&part)?;
+            std::io::copy(&mut entry, &mut out)?;
+            out.sync_all()?;
+            drop(out);
+            if *name == executable {
+                paths::make_private_executable(&part)?;
+            } else {
+                paths::make_private_file(&part)?;
+            }
+            fs::rename(&part, &dest)
+        })();
+        if let Err(error) = copied {
+            let _ = fs::remove_file(&part);
+            result = Err(io_refusal(tool, &error));
+            break;
+        }
+        done.push(dest);
+    }
+    if result.is_err() {
+        for path in &done {
+            let _ = fs::remove_file(path);
+        }
+    }
+    result
+}
+
+/// Writes the archive marker (0600) through a `.part` file.
+fn write_marker(marker: &Path, sha256: &str) -> std::io::Result<()> {
+    let part = marker.with_extension("part");
+    fs::write(&part, format!("{}\n", sha256.to_ascii_lowercase()))?;
+    paths::make_private_file(&part)?;
+    fs::rename(&part, marker)
 }
 
 fn io_refusal(tool: StoreTool, error: &std::io::Error) -> StoreError {
@@ -571,6 +807,26 @@ mod tests {
         assert_eq!(win.launcher, AssetLauncher::Direct);
         assert_eq!(win.size, 12471749);
         assert!(asset_for(StoreTool::Gogdl, "freebsd", "x86_64").is_none());
+        for tool in [
+            StoreTool::Gogdl,
+            StoreTool::Legendary,
+            StoreTool::Nile,
+            StoreTool::Butler,
+        ] {
+            let pin = super::pin(tool);
+            assert_eq!(pin.tool, tool);
+            assert!(!pin.assets.is_empty(), "{}", tool.name());
+            for asset in pin.assets {
+                assert_eq!(asset.sha256.len(), 64, "{}", asset.file_name);
+                assert!(asset.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+                assert!(asset.size > 0, "{}", asset.file_name);
+                assert!(asset.url.starts_with("https://"), "{}", asset.url);
+                if let AssetForm::Zip { executable, files } = asset.form {
+                    assert!(files.contains(&executable), "{}", asset.file_name);
+                    assert!(files.iter().all(|f| !f.contains(['/', '\\'])));
+                }
+            }
+        }
     }
 
     #[test]
@@ -744,5 +1000,224 @@ mod tests {
             tool_command(data.path(), StoreTool::Gogdl, Vec::new(), Vec::new()),
             Err(StoreError::ToolMissing("gogdl"))
         ));
+    }
+
+    #[test]
+    fn butler_is_pinned_to_15_32_0() {
+        let pin = pin(StoreTool::Butler);
+        assert_eq!(pin.version, "15.32.0");
+        assert_eq!(pin.license, "MIT");
+        assert_eq!(pin.source_url, "https://github.com/itchio/butler");
+        assert_eq!(pin.assets.len(), 3);
+        let cases = [
+            (
+                "linux",
+                "x86_64",
+                "linux-amd64",
+                10734695,
+                "2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5",
+            ),
+            (
+                "linux",
+                "aarch64",
+                "linux-arm64",
+                9894472,
+                "4f2da37785fd9cbc15052427490e4e4f5cd735a019f21554d6273fa9a3490152",
+            ),
+            (
+                "windows",
+                "x86_64",
+                "windows-amd64",
+                10857018,
+                "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878",
+            ),
+        ];
+        for (os, arch, channel, size, sha) in cases {
+            let asset = asset_for(StoreTool::Butler, os, arch).unwrap();
+            assert_eq!(
+                asset.url,
+                format!("https://broth.itch.zone/butler/{channel}/15.32.0/archive/default")
+            );
+            assert_eq!(asset.size, size);
+            assert_eq!(asset.sha256, sha);
+            assert_eq!(asset.launcher, AssetLauncher::Direct);
+            let AssetForm::Zip { executable, files } = asset.form else {
+                panic!("butler is a zip");
+            };
+            if os == "windows" {
+                assert_eq!(executable, "butler.exe");
+                assert_eq!(files, ["butler.exe", "7z.dll", "c7zip.dll"]);
+            } else {
+                assert_eq!(executable, "butler");
+                assert_eq!(files, ["butler", "7z.so", "libc7zip.so"]);
+            }
+        }
+        assert!(
+            asset_for(StoreTool::Butler, "windows", "aarch64").is_none(),
+            "broth has no Windows arm64 butler"
+        );
+        assert!(asset_for(StoreTool::Butler, "macos", "x86_64").is_none());
+        assert!(asset_for(StoreTool::Butler, "macos", "aarch64").is_none());
+        assert_eq!(StoreTool::Butler.name(), "butler");
+        assert_eq!(
+            serde_json::to_string(&StoreTool::Butler).unwrap(),
+            r#""butler""#
+        );
+    }
+
+    fn leak(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    /// A zip with `entries` (name, bytes), stored.
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write as _;
+        use zip::write::SimpleFileOptions;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buf);
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, bytes) in entries {
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    const FAKE_FILES: &[&str] = &["butler", "7z.so", "libc7zip.so"];
+
+    /// A butler-shaped asset for `body` served at `url`.
+    fn zip_asset(url: String, body: &[u8], sha256: Option<String>) -> PinnedAsset {
+        PinnedAsset {
+            os: "linux",
+            arch: "x86_64",
+            url: leak(url),
+            file_name: "butler-test.zip",
+            sha256: leak(sha256.unwrap_or_else(|| sha_hex(body))),
+            size: body.len() as u64,
+            launcher: AssetLauncher::Direct,
+            form: AssetForm::Zip {
+                executable: "butler",
+                files: FAKE_FILES,
+            },
+        }
+    }
+
+    async fn install(
+        http: &reqwest::Client,
+        dir: &Path,
+        asset: &PinnedAsset,
+    ) -> Result<PathBuf, StoreError> {
+        let AssetForm::Zip { executable, files } = asset.form else {
+            unreachable!()
+        };
+        install_archive(
+            http,
+            dir,
+            asset,
+            executable,
+            files,
+            StoreTool::Butler,
+            &mut |_, _| {},
+        )
+        .await
+    }
+
+    /// The archive path: broth's 307 is followed, the zip is verified,
+    /// the listed files land (executable 0700, libraries 0600), the zip
+    /// goes, and the marker makes the folder count as installed. A bad
+    /// digest or a zip missing a listed file leaves nothing installed.
+    #[tokio::test]
+    async fn an_archive_tool_lands_from_a_verified_zip() {
+        let server = MockServer::start().await;
+        let body = zip_of(&[
+            ("butler", b"#!/bin/sh\necho fake butler\n"),
+            ("7z.so", b"fake 7z"),
+            ("libc7zip.so", b"fake c7zip"),
+            ("README", b"ignored"),
+        ]);
+        Mock::given(method("GET"))
+            .and(path("/butler/linux-amd64/15.32.0/archive/default"))
+            .respond_with(
+                ResponseTemplate::new(307)
+                    .insert_header("location", format!("{}/signed/butler.zip", server.uri())),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/signed/butler.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+            .mount(&server)
+            .await;
+        let http = reqwest::Client::new();
+        let data = tempfile::tempdir().unwrap();
+        let dir = paths::tool_dir(data.path(), StoreTool::Butler);
+        paths::ensure_private_dir(&dir).unwrap();
+        let url = format!(
+            "{}/butler/linux-amd64/15.32.0/archive/default",
+            server.uri()
+        );
+        let asset = zip_asset(url.clone(), &body, None);
+
+        assert_eq!(installed_asset_path(&dir, &asset), None);
+        let exe = install(&http, &dir, &asset).await.unwrap();
+        assert_eq!(exe, dir.join("butler"));
+        assert_eq!(
+            fs::read(&exe).unwrap(),
+            b"#!/bin/sh\necho fake butler\n".to_vec()
+        );
+        assert_eq!(fs::read(dir.join("7z.so")).unwrap(), b"fake 7z".to_vec());
+        assert!(!dir.join("README").exists(), "unlisted entries are skipped");
+        assert!(!dir.join("butler-test.zip").exists(), "the zip is deleted");
+        assert_eq!(
+            fs::read_to_string(dir.join(ARCHIVE_MARKER)).unwrap().trim(),
+            sha_hex(&body)
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |name: &str| fs::metadata(dir.join(name)).unwrap().permissions().mode();
+            assert_eq!(mode("butler") & 0o777, 0o700);
+            assert_eq!(mode("7z.so") & 0o777, 0o600);
+            assert_eq!(mode("libc7zip.so") & 0o777, 0o600);
+            assert_eq!(mode(ARCHIVE_MARKER) & 0o777, 0o600);
+        }
+        assert_eq!(installed_asset_path(&dir, &asset), Some(exe.clone()));
+
+        // A missing library, or a marker for another zip, is not installed.
+        fs::remove_file(dir.join("libc7zip.so")).unwrap();
+        assert_eq!(installed_asset_path(&dir, &asset), None);
+        install(&http, &dir, &asset).await.unwrap();
+        assert!(installed_asset_path(&dir, &asset).is_some());
+        let other = zip_asset(url.clone(), &body, Some(sha_hex(b"another zip")));
+        assert_eq!(installed_asset_path(&dir, &other), None);
+
+        // A digest mismatch removes the old marker and installs nothing.
+        let error = install(&http, &dir, &other).await.unwrap_err();
+        assert!(error.to_string().contains("checksum"), "{error}");
+        assert!(!dir.join(ARCHIVE_MARKER).exists());
+        assert!(!dir.join("butler-test.zip").exists());
+        assert_eq!(installed_asset_path(&dir, &asset), None);
+
+        // A verified zip that lacks a listed file is refused, and the files
+        // it did extract are removed.
+        let short = zip_of(&[("butler", b"x"), ("7z.so", b"y")]);
+        Mock::given(method("GET"))
+            .and(path("/short.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(short.clone()))
+            .mount(&server)
+            .await;
+        fs::remove_file(dir.join("butler")).unwrap();
+        fs::remove_file(dir.join("7z.so")).unwrap();
+        let fresh = zip_asset(format!("{}/short.zip", server.uri()), &short, None);
+        let error = install(&http, &dir, &fresh).await.unwrap_err();
+        assert!(matches!(error, StoreError::Refused(_)), "{error}");
+        assert!(!dir.join("butler").exists());
+        assert!(!dir.join("7z.so").exists());
+        assert!(!dir.join(ARCHIVE_MARKER).exists());
+        assert!(!dir.join("butler-test.zip").exists());
     }
 }
