@@ -15,6 +15,12 @@
 //! notification goes to every call that is listening at that moment
 //! ([`Client::call_with_notifications`]). GRID runs one `Install.Perform` at a
 //! time, so the stream a caller sees is its own.
+//!
+//! Requests from butler (a method with an id) get JSON-RPC error -32601,
+//! except the ones a running call opted to answer
+//! ([`Client::call_answering`]): `Install.Locations.Scan` answers its
+//! `Install.Locations.Scan.ConfirmImport` with `{confirm: true}` and nothing
+//! else.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -79,6 +85,15 @@ const PAGE_LIMIT: i64 = 50;
 const MAX_PAGES: usize = 10_000;
 /// The JSON-RPC "method not found" code GRID answers butler's requests with.
 const METHOD_NOT_FOUND: i64 = -32601;
+/// `Install.Locations.Scan` reads every receipt and asks itch.io about each
+/// game it finds.
+const SCAN_TIMEOUT: Duration = Duration::from_secs(600);
+/// The request `Install.Locations.Scan` sends butler's client before it
+/// imports what it found (`{numItems}` → `{confirm}`).
+pub const SCAN_CONFIRM_IMPORT: &str = "Install.Locations.Scan.ConfirmImport";
+/// The notification `Install.Locations.Scan` sends for each game it finds
+/// (`{game}`).
+pub const SCAN_YIELD: &str = "Install.Locations.Scan.Yield";
 
 /// What can go wrong talking to butlerd. No variant carries a secret or a
 /// request's params; butler's own messages are user-facing text.
@@ -427,6 +442,9 @@ type Reply = Result<Value, ButlerdError>;
 struct State {
     pending: HashMap<i64, oneshot::Sender<Reply>>,
     sinks: HashMap<u64, mpsc::UnboundedSender<Notification>>,
+    /// The butler requests a running call answers: method → result
+    /// ([`Client::call_answering`]).
+    answers: HashMap<u64, (String, Value)>,
     closed: bool,
 }
 
@@ -460,14 +478,24 @@ impl Shared {
         let id = message.get("id").filter(|id| !id.is_null());
         let method = message.get("method").and_then(Value::as_str);
         match (id, method) {
-            (Some(id), Some(_)) => {
+            (Some(id), Some(method)) => {
                 // A request from butler (PickUpload, a launch dialog): GRID
-                // answers none, so butler never waits on it.
-                let mut reply = json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": {"code": METHOD_NOT_FOUND, "message": "GRID doesn't answer this request"},
-                })
+                // answers none, so butler never waits on it, unless a running
+                // call opted to answer this one method.
+                let answer = self
+                    .state()
+                    .answers
+                    .values()
+                    .find(|(wanted, _)| wanted == method)
+                    .map(|(_, result)| result.clone());
+                let mut reply = match answer {
+                    Some(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                    None => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {"code": METHOD_NOT_FOUND, "message": "GRID doesn't answer this request"},
+                    }),
+                }
                 .to_string();
                 reply.push('\n');
                 if let Some(out) = out.upgrade() {
@@ -504,6 +532,21 @@ struct PendingGuard<'a> {
 impl Drop for PendingGuard<'_> {
     fn drop(&mut self) {
         self.shared.state().pending.remove(&self.id);
+    }
+}
+
+/// Removes a call's answers to butler's requests when the call ends.
+struct AnswerGuard<'a> {
+    shared: &'a Shared,
+    ids: Vec<u64>,
+}
+
+impl Drop for AnswerGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.shared.state();
+        for id in &self.ids {
+            state.answers.remove(id);
+        }
     }
 }
 
@@ -723,6 +766,39 @@ impl Client {
         decode(method, reply)
     }
 
+    /// [`Client::call_with_notifications`] that also answers butler's
+    /// requests named in `answers` (method, result) while the call runs;
+    /// every other request still gets -32601. Opt-in, for one call: the
+    /// answers go when the call ends.
+    pub async fn call_answering<P: Serialize, R: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: &P,
+        timeout: Option<Duration>,
+        answers: &[(&str, Value)],
+        on_notification: impl FnMut(Notification),
+    ) -> Result<R, ButlerdError> {
+        let mut guard = AnswerGuard {
+            shared: &self.shared,
+            ids: Vec::new(),
+        };
+        {
+            let mut state = self.shared.state();
+            for (wanted, result) in answers {
+                let id = self.shared.next_sink.fetch_add(1, Ordering::Relaxed);
+                state
+                    .answers
+                    .insert(id, ((*wanted).to_string(), result.clone()));
+                guard.ids.push(id);
+            }
+        }
+        let result = self
+            .call_with_notifications(method, params, timeout, on_notification)
+            .await;
+        drop(guard);
+        result
+    }
+
     // -- Meta ---------------------------------------------------------------
 
     /// `Meta.Shutdown`: butler stops gracefully.
@@ -858,6 +934,37 @@ impl Client {
             )
             .await?;
         Ok(r.install_location)
+    }
+
+    /// `Install.Locations.Scan {}`: butler reads the receipts
+    /// (`.itch/receipt.json.gz`) in the top-level folders of every registered
+    /// install location, makes a cave (a new id) for each folder it has no
+    /// cave for, and imports them. No `legacyMarketPath` (the old itch app's
+    /// database), so nothing outside the install locations is read. Its
+    /// `Install.Locations.Scan.ConfirmImport` is answered `{confirm: true}`;
+    /// each `Install.Locations.Scan.Yield` goes to `on_found` with its game.
+    pub async fn install_locations_scan(
+        &self,
+        mut on_found: impl FnMut(Option<Game>),
+    ) -> Result<ScanResult, ButlerdError> {
+        self.call_answering(
+            "Install.Locations.Scan",
+            &json!({}),
+            Some(SCAN_TIMEOUT),
+            &[(SCAN_CONFIRM_IMPORT, json!({ "confirm": true }))],
+            |note| {
+                if note.method == SCAN_YIELD {
+                    #[derive(Deserialize, Default)]
+                    #[serde(default)]
+                    struct Y {
+                        game: Option<Game>,
+                    }
+                    let y: Y = serde_json::from_value(note.params).unwrap_or_default();
+                    on_found(y.game);
+                }
+            },
+        )
+        .await
     }
 
     // -- Fetch --------------------------------------------------------------
@@ -1189,6 +1296,16 @@ struct QueueParams<'a> {
     build: Option<&'a Build>,
     #[serde(skip_serializing_if = "Option::is_none")]
     profile_id: Option<i64>,
+}
+
+/// `Install.Locations.Scan`'s result.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScanResult {
+    /// Folders with a receipt and no cave.
+    pub num_found_items: i64,
+    /// Caves butler saved.
+    pub num_imported_items: i64,
 }
 
 /// One page of `Fetch.ProfileOwnedKeys`.
@@ -1809,6 +1926,57 @@ mod tests {
         let caves = client.fetch_all_caves(Some(10)).await.unwrap();
         assert_eq!(caves.len(), 1);
         assert_eq!(caves[0].id, "cave-1");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_scan_answers_confirm_import_and_nothing_else() {
+        let (client, server) = connected(|mut conn| async move {
+            let request = conn.expect("Install.Locations.Scan").await;
+            assert_eq!(request["params"], json!({}));
+            conn.notify(SCAN_YIELD, json!({"game":{"id":48,"title":"Frog"}}))
+                .await;
+            // Another server request during the scan is still refused.
+            conn.send(json!({"jsonrpc":"2.0","id":0,"method":"PickUpload","params":{}}))
+                .await;
+            let answer = conn.recv().await.unwrap();
+            assert_eq!(answer["id"], 0);
+            assert_eq!(answer["error"]["code"], -32601);
+            conn.send(json!({"jsonrpc":"2.0","id":1,"method":SCAN_CONFIRM_IMPORT,
+                "params":{"numItems":1}}))
+                .await;
+            let answer = conn.recv().await.unwrap();
+            assert_eq!(answer["id"], 1);
+            assert_eq!(answer["result"], json!({"confirm": true}));
+            assert!(answer.get("error").is_none());
+            conn.reply(&request, json!({"numFoundItems":1,"numImportedItems":1}))
+                .await;
+            // After the scan, ConfirmImport is refused again.
+            let request = conn.expect("Profile.List").await;
+            conn.send(json!({"jsonrpc":"2.0","id":2,"method":SCAN_CONFIRM_IMPORT,
+                "params":{"numItems":1}}))
+                .await;
+            let answer = conn.recv().await.unwrap();
+            assert_eq!(answer["id"], 2);
+            assert_eq!(answer["error"]["code"], -32601);
+            conn.reply(&request, json!({"profiles":[]})).await;
+        })
+        .await;
+        let mut found = Vec::new();
+        let result = client
+            .install_locations_scan(|game| found.push(game.map(|g| g.id)))
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            ScanResult {
+                num_found_items: 1,
+                num_imported_items: 1,
+            }
+        );
+        assert_eq!(found, [Some(48)]);
+        assert!(client.shared.state().answers.is_empty());
+        assert!(client.profile_list().await.unwrap().is_empty());
         server.await.unwrap();
     }
 

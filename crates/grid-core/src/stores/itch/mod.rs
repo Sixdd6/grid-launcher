@@ -9,6 +9,8 @@
 //!   ([`update`]), Windows setup programs ([`installer`]), what GRID
 //!   launches ([`launch`]), the row ([`row`]) and its `store_meta`
 //!   ([`meta`]).
+//! - Re-linking rows to butler's caves after butler lost its database
+//!   ([`relink`]).
 //!
 //! butler is the managed tool ([`super::tools::StoreTool::Butler`]).
 //!
@@ -23,6 +25,7 @@ pub mod installer;
 pub mod launch;
 pub mod list;
 pub mod meta;
+pub mod relink;
 pub mod row;
 pub mod types;
 pub mod update;

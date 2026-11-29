@@ -18,8 +18,9 @@
 // is the error "Invalid secret". The secret is printed on the listen line
 // and nowhere else. It exits on `Meta.Shutdown`, when the --destiny-pid
 // process dies, and (without --keep-alive) when its one connection closes.
-// It never sends a server-to-client request: real butler sends none in the
-// flows GRID uses.
+// Its one server-to-client request is Install.Locations.Scan's
+// Install.Locations.Scan.ConfirmImport {numItems} → {confirm}, as real
+// butler's; any other flow sends none.
 //
 // Methods (payloads are crates/grid-core/src/stores/itch/types.rs, camelCase):
 //   Meta.Authenticate, Meta.Shutdown, Version.Get
@@ -33,6 +34,18 @@
 //                                          GRID's client id and redirect URI
 //   Profile.Forget {profileId}
 //   Install.Locations.List, Install.Locations.Add {path[, id]}
+//   Install.Locations.Scan {legacyMarketPath?}
+//                                          reads `<location>/<folder>/.itch/
+//                                          receipt.json.gz` in each registered
+//                                          location's top-level folders that
+//                                          have no cave (not "downloads"),
+//                                          sends Install.Locations.Scan.Yield
+//                                          {game} for each, then (if any) asks
+//                                          the client ConfirmImport {numItems};
+//                                          on {confirm: true} saves them as
+//                                          caves with new ids. Returns
+//                                          {numFoundItems, numImportedItems}.
+//                                          A legacyMarketPath is ignored.
 //   Fetch.ProfileOwnedKeys {profileId, limit, cursor}   paged, nextCursor
 //   Fetch.Caves {limit, cursor, filters{gameId}}
 //   Install.GetUploads {gameId}            uploads for this OS, the rest in
@@ -52,7 +65,10 @@
 // .tar.*, .7z, .rar) becomes a small fake game, `<slug>.x86_64` (a shell
 // script, 0755) for a Linux upload or `<Slug>.exe` for a Windows one, plus
 // `data/readme.txt`; any other upload (a setup .exe) is copied unchanged, as
-// hush's "naked" installer does, so the folder holds just `<filename>`.
+// hush's "naked" installer does, so the folder holds just `<filename>`. Like
+// butler it also writes the receipt `.itch/receipt.json.gz` (gzipped JSON
+// {game, upload, build, files, installerName}), which Install.Locations.Scan
+// reads back.
 //
 // State (the profile with its API key, the install locations and the caves)
 // is a JSON file at --dbpath itself, written 0600, so it survives GRID
@@ -79,6 +95,7 @@ import {
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const FAKE_TOKEN = "FAKE-STORE-TOKEN-not-real";
@@ -96,6 +113,14 @@ export const CODE_CANCELLED = 499;
 export const CODE_NETWORK = 9000;
 export const CODE_API = 12000;
 export const CODE_NO_SUCH_PROFILE = 20000;
+
+/** butler's receipt in an install folder (hush bfs.ReceiptPath). */
+export const RECEIPT = path.join(".itch", "receipt.json.gz");
+
+/** Reads `<folder>/.itch/receipt.json.gz`, or null. */
+export function readReceipt(folder) {
+  try { return JSON.parse(gunzipSync(readFileSync(path.join(folder, RECEIPT))).toString("utf8")); } catch { return null; }
+}
 
 const ARCHIVE = /\.(zip|7z|rar|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
 
@@ -233,8 +258,12 @@ export class Butler {
     return { id: l.id, path: l.path, sizeInfo: { installedSize: size, freeSize: 1 << 30, totalSize: 1 << 31 } };
   }
 
-  /** One request: the result, or a thrown RpcError. `notify` sends a notification. */
-  async handle(method, params = {}, notify = () => {}) {
+  /**
+   * One request: the result, or a thrown RpcError. `notify` sends a
+   * notification; `request(method, params)` sends the client a request and
+   * resolves with its result (rejects with its error).
+   */
+  async handle(method, params = {}, notify = () => {}, request = async () => { throw internal("no client"); }) {
     const p = params ?? {};
     switch (method) {
       case "Meta.Shutdown":
@@ -284,6 +313,8 @@ export class Butler {
         this.save();
         return { installLocation: this.locationSummary(loc) };
       }
+      case "Install.Locations.Scan":
+        return this.scan(notify, request);
 
       case "Fetch.ProfileOwnedKeys": {
         this.needProfile(p.profileId);
@@ -350,6 +381,44 @@ export class Butler {
       default:
         throw new RpcError(CODE_METHOD_NOT_FOUND, `Method not found: ${method}`);
     }
+  }
+
+  /** Install.Locations.Scan: caves back from the receipts. */
+  async scan(notify, request) {
+    const found = [];
+    for (const location of this.state.locations) {
+      let entries;
+      try { entries = readdirSync(location.path, { withFileTypes: true }); } catch { continue; }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name === "downloads") continue;
+        const folder = path.join(location.path, entry.name);
+        const known = this.state.caves.some((c) => c.installInfo?.installLocation === location.id
+          && path.basename(c.installInfo?.installFolder ?? "") === entry.name);
+        if (known || !existsSync(path.join(folder, ".itch"))) continue;
+        const receipt = readReceipt(folder);
+        if (!receipt?.game?.id || !receipt.upload?.id) continue;
+        const cave = {
+          id: randomUUID(),
+          game: receipt.game,
+          upload: receipt.upload,
+          build: receipt.build ?? null,
+          stats: { installedAt: new Date().toISOString(), lastTouchedAt: null, secondsRun: 0 },
+          installInfo: { installedSize: folderSize(folder), installLocation: location.id, installFolder: folder, pinned: false },
+        };
+        found.push(cave);
+        notify("Install.Locations.Scan.Yield", { game: cave.game });
+      }
+    }
+    let imported = 0;
+    if (found.length > 0) {
+      const answer = await request("Install.Locations.Scan.ConfirmImport", { numItems: found.length });
+      if (answer?.confirm) {
+        this.state.caves.push(...found);
+        this.save();
+        imported = found.length;
+      }
+    }
+    return { numFoundItems: found.length, numImportedItems: imported };
   }
 
   queue(p) {
@@ -462,6 +531,9 @@ export class Butler {
       try { chmodSync(file, mode); } catch { /* not unix */ }
       size += Buffer.byteLength(text);
     }
+    const receipt = { game: q.game, upload: q.upload, build: q.build ?? null, files: files.map(([rel]) => rel.split(path.sep).join("/")), installerName: ARCHIVE.test(filename) ? "archive" : "naked" };
+    mkdirSync(path.join(folder, ".itch"), { recursive: true });
+    writeFileSync(path.join(folder, RECEIPT), gzipSync(JSON.stringify(receipt)), { mode: 0o644 });
     return size;
   }
 
@@ -508,6 +580,17 @@ function listFiles(dir, depth, prefix = "") {
   return out.sort();
 }
 
+/** The bytes of every file under `dir`. */
+function folderSize(dir) {
+  let n = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) n += folderSize(full);
+    else if (entry.isFile()) n += statSync(full).size;
+  }
+  return n;
+}
+
 /** butler's paging: the cursor is an offset string; nextCursor while more remain. */
 function page(items, limit, cursor) {
   const n = Number(limit) > 0 ? Number(limit) : 5;
@@ -525,6 +608,14 @@ function serveConnection(socket, butler, secret, onShutdown) {
   const send = (obj) => { if (!socket.destroyed) socket.write(`${JSON.stringify(obj)}\n`); };
   const notify = (method, params) => send({ jsonrpc: "2.0", method, params });
   const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
+  // Requests to the client (ConfirmImport): butler numbers its own from 0.
+  let nextOutId = 0;
+  const outgoing = new Map();
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextOutId++;
+    outgoing.set(id, { resolve, reject });
+    send({ jsonrpc: "2.0", id, method, params });
+  });
   const fail = (id, err) => {
     const e = err instanceof RpcError ? err : internal(String(err?.message ?? err));
     const error = { code: e.code, message: e.message };
@@ -534,7 +625,7 @@ function serveConnection(socket, butler, secret, onShutdown) {
 
   const run = async (msg) => {
     try {
-      const result = await butler.handle(msg.method, msg.params, notify);
+      const result = await butler.handle(msg.method, msg.params, notify, request);
       if (msg.id === undefined) return;
       reply(msg.id, result);
       if (msg.method === "Install.Perform") {
@@ -549,7 +640,16 @@ function serveConnection(socket, butler, secret, onShutdown) {
   };
 
   const onMessage = (msg) => {
-    if (!msg || typeof msg !== "object" || typeof msg.method !== "string") return; // a response: ignore
+    if (!msg || typeof msg !== "object") return;
+    if (typeof msg.method !== "string") {
+      // The client's answer to one of the fake's requests.
+      const waiter = outgoing.get(msg.id);
+      if (!waiter) return;
+      outgoing.delete(msg.id);
+      if (msg.error) waiter.reject(new RpcError(msg.error.code, msg.error.message));
+      else waiter.resolve(msg.result);
+      return;
+    }
     if (msg.method === "Meta.Authenticate") {
       if (msg.params?.secret !== secret) return fail(msg.id, internal("Invalid secret"));
       authenticated = true;
