@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use super::{ensure_library_idle, err, AppState};
-use crate::stores_service::{JobCtx, StoreBackend};
+use crate::stores_service::{itch, JobCtx, StoreBackend};
 
 /// Emitted with the full `StoreStatus[]` whenever a store's status changes.
 pub const STORES_CHANGED_EVENT: &str = "stores-changed";
@@ -396,13 +396,14 @@ fn store_kind(source: &str) -> Result<StoreKind, String> {
     StoreKind::parse(source.trim()).ok_or_else(|| UNSUPPORTED_STORE.to_string())
 }
 
-/// The backend for a `source` argument.
+/// The backend for a `source` argument. A store with no backend yet
+/// (itch.io) is refused in its own words.
 fn backend_for(state: &AppState, source: &str) -> Result<Arc<dyn StoreBackend>, String> {
     let kind = store_kind(source)?;
     state
         .stores
         .backend(kind)
-        .ok_or_else(|| UNSUPPORTED_STORE.to_string())
+        .ok_or_else(|| itch::refusal(kind, UNSUPPORTED_STORE))
 }
 
 /// A store game key's store and product id (GOG product id, Epic app name,
@@ -426,7 +427,7 @@ fn backend_for_key(
     let backend = state
         .stores
         .backend(kind)
-        .ok_or_else(|| UNSUPPORTED_STORE.to_string())?;
+        .ok_or_else(|| itch::refusal(kind, UNSUPPORTED_STORE))?;
     Ok((backend, kind, id))
 }
 

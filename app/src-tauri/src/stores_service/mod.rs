@@ -11,6 +11,9 @@
 //!   (Phase 4): no tool, no login window, no GRID-run job; its launches are
 //!   watched sessions ([`StoreBackend::launch_watched`]). Step 0 stubs its
 //!   commands with `not implemented`.
+//! - [`itch`]: itch.io's Phase 0 stub (`docs/stores-itch-plan.md`): no
+//!   backend yet, so every command refuses it ([`itch::ITCH_UNAVAILABLE`])
+//!   and no status carries it.
 //!
 //! [`StoresService`] is the facade the app holds: it routes a store id to
 //! its backend ([`StoresService::backend`]), assembles every store's
@@ -30,6 +33,7 @@
 pub mod amazon;
 pub mod epic;
 pub mod gog;
+pub mod itch;
 pub mod steam;
 
 use std::collections::HashMap;
@@ -497,13 +501,15 @@ impl StoresService {
     }
 
     /// The backend for `kind`. `Option` so a later store can be added
-    /// before its backend; every store has one now.
+    /// before its backend: itch.io has none yet (its commands refuse with
+    /// [`itch::refusal`]).
     pub fn backend(&self, kind: StoreKind) -> Option<Arc<dyn StoreBackend>> {
         match kind {
             StoreKind::Gog => Some(self.gog.clone()),
             StoreKind::Epic => Some(self.epic.clone()),
             StoreKind::Amazon => Some(self.amazon.clone()),
             StoreKind::Steam => Some(self.steam.clone()),
+            StoreKind::Itch => None,
         }
     }
 
@@ -655,6 +661,11 @@ mod tests {
             stores.shared.backend(StoreKind::Steam).unwrap().kind(),
             StoreKind::Steam
         );
+        assert!(
+            stores.backend(StoreKind::Itch).is_none(),
+            "itch.io has no backend in Phase 0"
+        );
+        assert!(stores.shared.backend(StoreKind::Itch).is_none());
     }
 
     #[test]
@@ -744,6 +755,11 @@ mod tests {
         assert!(epic.is_err(), "Epic's own hook answered: {epic:?}");
         assert!(router
             .prepare(&row(GameSource::Store(StoreKind::Amazon)))
+            .await
+            .unwrap()
+            .is_none());
+        assert!(router
+            .prepare(&row(GameSource::Store(StoreKind::Itch)))
             .await
             .unwrap()
             .is_none());
