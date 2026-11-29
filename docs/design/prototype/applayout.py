@@ -810,3 +810,19 @@ rm = rm.replace('Settings › Stores', 'Settings › Game stores')
 d = os.path.join(OUT, 'RommStorefront'); os.makedirs(d, exist_ok=True)
 open(os.path.join(d, 'preview.html'), 'w').write(rm)
 print('RommStorefront written', len(rm))
+
+# itch.io as a game store (docs/stores-itch-plan.md, Phase 4): the RomM storefront card
+# (what main has) plus an itch.io group in the Library, the itch.io card in Settings ›
+# Game stores (browser sign-in, API key, butler), the Build choice in the install
+# dialog and itch.io Details. Its own card, so RomM storefront keeps showing main.
+IT_JS = open(os.path.join(HERE, 'itch.js')).read()
+IT_CSS = open(os.path.join(HERE, 'itch.css')).read()
+it = rm
+it = sub(it, 'subtitle="RomM as an optional storefront: a RomM group in the Library, a RomM card in Settings › Game stores, the welcome, and Systems without RomM"', 'subtitle="itch.io as a game store: an itch.io group in the Library, sign-in in the browser or with an API key on the itch.io card in Settings › Game stores, and the Build choice when installing"')
+it = sub(it, '<title>RomM storefront</title>', '<title>itch.io store</title>')
+it = sub(it, 'rmBoot();\n})();', 'itBoot();\n})();')
+it = sub(it, '</style></head>', IT_CSS + '\n</style></head>')
+it = sub(it, '/* ---- details ---- */', IT_JS + '\n/* ---- details ---- */')
+d = os.path.join(OUT, 'ItchStore'); os.makedirs(d, exist_ok=True)
+open(os.path.join(d, 'preview.html'), 'w').write(it)
+print('ItchStore written', len(it))

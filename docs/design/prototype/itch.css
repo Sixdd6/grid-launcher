@@ -1,0 +1,15 @@
+  /* itch.io (itch.js): the sign-in part of the itch.io card, the Build choice and
+     the setup-program note. Built on the RomM storefront card. */
+  .it-wait { gap: 8px; padding: 12px 14px; font-size: 13px; }
+  .it-wait-h { display: flex; align-items: center; gap: 8px; color: var(--text-h); font-size: 14px; }
+  .it-wait .it-tool { font-size: 12px; }
+  .it-key h4 { margin: 0; font-size: 13px; color: var(--text-h); }
+  .it-key { display: flex; flex-direction: column; gap: 8px; }
+  .it-key .st-keyrow .field { max-width: 420px; }
+  .it-one { margin: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-row); border: 1px solid var(--line); background: var(--surface); }
+  .it-one b { color: var(--text-h); }
+  .it-setup { margin: 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--field); color: var(--text-muted); font-size: 12px; }
+  .pill-s .st-spin { margin-right: 4px; }
+  .st-store.it-flash { outline: 2px solid var(--primary); outline-offset: 2px; transition: outline-color 600ms; }
+  .rw-body .it-card { border: 0; padding: 0; background: none; }
+  .rw-body .it-card .st-store-head { display: none; }
