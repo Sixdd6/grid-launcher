@@ -57,7 +57,7 @@ Want to build GRID yourself? See [BUILD.md](BUILD.md).
 
 GRID includes these third-party works:
 
-- **7-Zip** (`assets/tools/7z/7z.exe`), the Windows extraction fallback. Copyright © 1999-2026 Igor Pavlov, GNU LGPL; the unRAR code has a mixed license (GNU LGPL + unRAR restriction). See [assets/tools/7z/License.txt](assets/tools/7z/License.txt). Source: https://github.com/ip7z/7zip
+- **7-Zip 26.00** (`assets/tools/7z/7z.exe` and `7z.dll`), the Windows extraction fallback. Copyright © 1999-2026 Igor Pavlov, GNU LGPL; the unRAR code has a mixed license (GNU LGPL + unRAR restriction). See [assets/tools/7z/License.txt](assets/tools/7z/License.txt). Source for this version: [7z2600-src.tar.xz](https://github.com/ip7z/7zip/releases/download/26.00/7z2600-src.tar.xz) from the [26.00 release](https://github.com/ip7z/7zip/releases/tag/26.00).
 - **RetroArch assets**, the PNG images in [assets/retroarch-assets](assets/retroarch-assets), from libretro/retroarch-assets, licensed CC BY 4.0. Source: https://github.com/libretro/retroarch-assets
 - **SVG Repo**, icons by [SVG Repo](https://www.svgrepo.com/).
 - **Input Prompts**, the controller button images in [app/src/lib/tv/glyphs](app/src/lib/tv/glyphs), from Input Prompts 1.5A by [Kenney](https://kenney.nl/assets/input-prompts), licensed CC0 1.0. See [app/src/lib/tv/glyphs/License.txt](app/src/lib/tv/glyphs/License.txt).
