@@ -56,8 +56,12 @@ follows it.
 ## Contracts
 
 - `GameKey::Store { source: itch, store_id: "<itch game id>" }`.
-- `ItchMeta` (`store_meta`): `game_id, upload_id, build_id?, cave_id, download_key_id?, platform,
-  via_installer, prefix?, launch_target {path, args?}, install_dir, version_label`.
+- `ItchMeta` (`store_meta`, `itch/meta.rs`): `game_id, upload_id, build_id?, cave_id, download_key_id?, platform
+  ("linux" | "windows" | "macos"), via_installer, prefix?, launch_target {path (relative to install_dir,
+  "/" separators), args?}, install_dir, version_label`. The row holds the absolute exe path.
+- Phase 2 (2026-11-28): setup installers run through `stores/offline` with an `InstallerFlavor` (Inno, NSIS
+  `/S /D=`, MSI `msiexec /qn` + folder properties, Unknown → window only) into `<cave>/game`, prefix
+  `<cave>/game/prefix`. Unverified against real NSIS/MSI packages; check in the end tests.
 - Generic `store_*` IPC commands with `source: "itch"`; a new connection sub-state
   `waitingForBrowser` (plus `canPaste` only if oob is confirmed).
 
