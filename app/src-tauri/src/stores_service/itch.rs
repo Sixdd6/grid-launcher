@@ -380,7 +380,27 @@ fn saved_login_of(result: Result<Profile, ButlerdError>) -> SavedLogin {
             SavedLogin::Unchecked("no Internet connection".to_string())
         }
         Err(ButlerdError::Rpc { .. }) => SavedLogin::Gone,
-        Err(other) => SavedLogin::Unchecked(other.to_string()),
+        Err(other) => SavedLogin::Unchecked(butler_error_kind(&other).to_string()),
+    }
+}
+
+/// A butlerd failure as a fixed phrase for the log: never butler's or
+/// itch.io's own message (part of the JSON-RPC traffic, which GRID never
+/// logs).
+fn butler_error_kind(error: &ButlerdError) -> &'static str {
+    match error {
+        ButlerdError::Folder(_) => "butler's folder isn't usable",
+        ButlerdError::Spawn(_) | ButlerdError::ExitedEarly | ButlerdError::StartTimeout => {
+            "butler didn't start"
+        }
+        ButlerdError::BadListenLine | ButlerdError::BadResponse(_) | ButlerdError::Encode(_) => {
+            "butler sent something GRID didn't expect"
+        }
+        ButlerdError::Connect(_) | ButlerdError::AuthRejected | ButlerdError::Disconnected => {
+            "GRID lost its connection to butler"
+        }
+        ButlerdError::Rpc { .. } => "butler refused the request",
+        ButlerdError::Timeout(_) => "butler didn't answer in time",
     }
 }
 
@@ -442,14 +462,14 @@ impl ItchApi for RealItch {
         Box::pin(async move {
             let client = match self.butler.client().await {
                 Ok(client) => client,
-                Err(e) => return SavedLogin::Unchecked(e.to_string()),
+                Err(e) => return SavedLogin::Unchecked(butler_error_kind(&e).to_string()),
             };
             match client.profile_list().await {
                 Ok(profiles) if !profiles.iter().any(|p| p.id == profile_id) => {
                     return SavedLogin::Gone
                 }
                 Ok(_) => {}
-                Err(e) => return SavedLogin::Unchecked(e.to_string()),
+                Err(e) => return SavedLogin::Unchecked(butler_error_kind(&e).to_string()),
             }
             saved_login_of(client.profile_use_saved_login(profile_id).await)
         })
