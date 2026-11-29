@@ -7,7 +7,7 @@
 // page. The state outlives a screen (one screen is mounted at a time), so it
 // lives here; the pages read it.
 import { api, type StoreLoginEvent } from '../../api';
-import { itchKeyError, itchSignInError, type ItchKeyError } from '../../gamestores/itch';
+import { itchKeyError, itchLoginErrorOf, itchSignInError, type ItchKeyError } from '../../gamestores/itch';
 import { connectedNotice } from '../../gamestores/notices';
 import { clearLoginError, gameStores, setLoginError } from '../../stores/gameStores.svelte';
 import { pushToast, TOAST_DURATION_MS } from '../../stores/toasts.svelte';
@@ -54,8 +54,6 @@ function show(c: TvCard, action?: { label: string; run: () => void }): void {
   pushToast(c.text, c.error ? 'error' : 'success', TOAST_DURATION_MS, { ...(c.sub ? { sub: c.sub } : {}), ...(action ? { action } : {}) });
 }
 
-const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 /** The itch.io page, unless it is already on top (Connect itch.io…, Sign in again, the welcome's row). */
 export function openItchPage(): void {
   if (nav.topPage?.component === TvItchPage) return;
@@ -77,10 +75,11 @@ export async function startItchSignIn(): Promise<void> {
     await api.itchOpenLoginBrowser();
   } catch (err) {
     starting = false;
-    const why = errText(err);
-    setLoginError('itch', why);
-    if (itchSignInError(why) === 'port') show(ITCH_PORT_CARD);
-    else show({ text: 'Couldn’t sign in to itch.io', sub: why, error: true });
+    // The backend rejects with `{code, message}`, not an Error.
+    const why = itchLoginErrorOf(err);
+    setLoginError('itch', why.message, why.code);
+    if (itchSignInError(why.message, false, why.code) === 'port') show(ITCH_PORT_CARD);
+    else show({ text: 'Couldn’t sign in to itch.io', sub: why.message, error: true });
     return;
   }
   state.toolWasMissing = missing;
@@ -150,7 +149,8 @@ export async function connectItchKey(key: string): Promise<boolean> {
     await api.itchLoginApiKey(key);
     return true;
   } catch (err) {
-    const k = itchKeyError(errText(err));
+    const why = itchLoginErrorOf(err);
+    const k = itchKeyError(why.message, why.code);
     state.keyError = k;
     show(ITCH_KEY_CARDS[k]);
     return false;
@@ -179,7 +179,7 @@ export function itchLoginEvent(e: StoreLoginEvent, wasExpired: boolean): void {
   if (e.outcome === 'failed') {
     if (keyCheck) return;
     void settleWait();
-    const kind = itchSignInError(e.error, gameStores.status('itch')?.tool.state === 'failed');
+    const kind = itchSignInError(e.error, gameStores.status('itch')?.tool.state === 'failed', e.code ?? '');
     const c = itchFailCard(kind, e.error);
     if (c) show(c, { label: 'Try again', run: () => void startItchSignIn() });
     return;

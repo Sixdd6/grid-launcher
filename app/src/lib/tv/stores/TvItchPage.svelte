@@ -26,7 +26,7 @@
 
   let status = $derived(gameStores.status('itch'));
   let errorMessage = $derived(gameStores.loginError('itch'));
-  let error = $derived(errorMessage.trim() === '' ? null : itchSignInError(errorMessage, status?.tool.state === 'failed'));
+  let error = $derived(errorMessage.trim() === '' ? null : itchSignInError(errorMessage, status?.tool.state === 'failed', gameStores.loginCode('itch')));
   let nowSeconds = $derived.by(() => {
     void status;
     return Math.floor(Date.now() / 1000);
