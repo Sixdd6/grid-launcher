@@ -129,6 +129,16 @@ const appEnv: Record<string, string> = {
   GRID_LAUNCHER_E2E_ITCH_BASE: process.env.E2E_ITCH_URL ?? 'http://127.0.0.1:9',
   ...(process.env.E2E_FAKE_BUTLER ? { GRID_LAUNCHER_E2E_TOOL_BUTLER: process.env.E2E_FAKE_BUTLER } : {}),
   ...(process.env.E2E_BUTLER_ARGV_FILE ? { E2E_BUTLER_ARGV_FILE: process.env.E2E_BUTLER_ARGV_FILE } : {}),
+  // GRID_LAUNCHER_E2E_OPENED_URLS_FILE: an e2e build appends each URL it
+  // would open in the system browser (itch.io's authorize page) to this file
+  // instead (app commands/stores.rs `open_in_browser`); the itch specs read
+  // it and follow the URL themselves. E2E_BUTLER_SECRETS_FILE and
+  // E2E_ITCH_GAME_LOG are the fake butler's test aids (it inherits them
+  // through the app): where it records the values GRID must never echo, and
+  // where a Linux build's fake game logs its runs.
+  ...(process.env.E2E_OPENED_URLS_FILE ? { GRID_LAUNCHER_E2E_OPENED_URLS_FILE: process.env.E2E_OPENED_URLS_FILE } : {}),
+  ...(process.env.E2E_BUTLER_SECRETS_FILE ? { E2E_BUTLER_SECRETS_FILE: process.env.E2E_BUTLER_SECRETS_FILE } : {}),
+  ...(process.env.E2E_ITCH_GAME_LOG ? { E2E_ITCH_GAME_LOG: process.env.E2E_ITCH_GAME_LOG } : {}),
   // GRID_LAUNCHER_E2E_FIRMWARE_KNOWN replaces the bundled firmware-known.json
   // (grid-core firmware/known.rs, e2e feature only) with a test table of fake
   // files: e2e.sh sets E2E_FIRMWARE_KNOWN for the systems-local groups.
