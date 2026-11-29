@@ -1406,6 +1406,19 @@ export type StoreStatus = {
   last_error: string;
   /** Steam's part of the card; `null` for every other store. */
   steam: SteamCard | null;
+  /**
+   * itch.io's part of the card (ItchStore design). Optional: a backend that
+   * doesn't send it yet leaves out the "Signed in with" and "Not shown" rows
+   * and the "N not shown" chip.
+   */
+  itch?: ItchCard | null;
+};
+/** itch.io's part of `StoreStatus`. Never the API key, nor any part of it. */
+export type ItchCard = {
+  /** How the saved login was made: the browser (OAuth) or a pasted API key; `''` unknown. */
+  signed_in_with: 'browser' | 'api_key' | '';
+  /** What itch.io lists that GRID hides: browser-only games (HTML5, Flash), macOS-only games, pages that aren't games. */
+  hidden: { browser: number; macos_only: number; not_game: number };
 };
 /** Steam's part of `StoreStatus` (Phase 4). Never the Web API key, nor any part of it. */
 export type SteamCard = {
@@ -1453,6 +1466,10 @@ export type StoreGame = {
   last_sync: number;
   install_dir: string;
   compat_tool: string;
+  /** itch.io only: the installed build's file name (Overview's Build fact); optional until the backend sends it. */
+  build_file?: string;
+  /** itch.io only: the installed build was a setup program GRID ran; optional. */
+  via_installer?: boolean;
 };
 export type StoreLibrary = { status: StoreStatus; installed: StoreGame[]; available: StoreGame[] };
 export type StoreVersionOption = {
@@ -1466,6 +1483,12 @@ export type StoreVersionOption = {
   label?: string;
   /** itch.io only: a line under the name ("Windows build · runs with Proton"). */
   note?: string;
+  /** itch.io only: the upload's file name (`paper-fox-run-linux.zip`); optional until the backend sends it. */
+  file_name?: string;
+  /** itch.io only: the build's version (`1.2`); optional. */
+  version?: string;
+  /** itch.io only: the upload is a setup program (.exe / .msi) GRID runs; optional. */
+  setup?: boolean;
 };
 export type StoreInstallOptions = {
   versions: StoreVersionOption[];

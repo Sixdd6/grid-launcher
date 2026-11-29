@@ -4,6 +4,7 @@
 // Epic Games).
 import type { StoreStatus } from '../api';
 import { hasCloud, hasInstaller, storeName, storesLede, storeTool } from './marks';
+import { itchDisconnectConfirm, itchNotConnectedLede } from './itch';
 import { agoText, plural, toolSize } from './text';
 
 /** The pane's lede, naming the stores this build shows (`storesLede`). */
@@ -21,7 +22,8 @@ export function storePill(status: StoreStatus): Pill {
 export function accountLine(status: StoreStatus): string {
   if (status.connection !== 'not_connected') return `Signed in as ${status.username}`;
   // A store with offline installers can have games here with no login (the prototype's GOG card).
-  if (hasInstaller(status.source) && status.installed_count > 0) {
+  // …and so can itch.io after a Disconnect (its installed games stay).
+  if ((hasInstaller(status.source) || status.source === 'itch') && status.installed_count > 0) {
     return `Not signed in · ${plural(status.installed_count, 'game')} installed here`;
   }
   return 'Not signed in';
@@ -87,6 +89,7 @@ export function licenseLine(status: StoreStatus): { text: string; url: string; l
 
 /** What a not-connected card says connecting does. */
 export function notConnectedLede(status: StoreStatus): string {
+  if (status.source === 'itch') return itchNotConnectedLede(status);
   const name = storeName(status.source);
   const tool = storeTool(status.source) ?? { name: 'its tool', pkg: '' };
   return `Sign in to ${name} to see the games you own in the Library and install them. ${
@@ -101,6 +104,7 @@ export function expiredWarning(status: StoreStatus): { bold: string; rest: strin
 
 /** The inline Disconnect confirm. */
 export function disconnectConfirm(status: StoreStatus): { bold: string; rest: string } {
+  if (status.source === 'itch') return itchDisconnectConfirm(status);
   const name = storeName(status.source);
   const tool = storeTool(status.source)?.name ?? 'its tool';
   const n = status.installed_count;

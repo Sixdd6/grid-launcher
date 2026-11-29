@@ -53,8 +53,8 @@ describe('text', () => {
 });
 
 describe('marks', () => {
-  it('shows all four stores in Phase 4', () => {
-    expect(ENABLED_STORES).toEqual(['amazon', 'epic', 'gog', 'steam']);
+  it('shows every store: the four of Phase 4 and itch.io', () => {
+    expect(ENABLED_STORES).toEqual(['amazon', 'epic', 'gog', 'itch', 'steam']);
     expect(isEnabledStore('epic')).toBe(true);
     expect(isEnabledStore('amazon')).toBe(true);
     expect(isEnabledStore('steam')).toBe(true);
@@ -68,18 +68,18 @@ describe('marks', () => {
   });
   it('gives each store its capabilities', () => {
     expect(storeCaps('gog')).toEqual({
-      hasTool: true, hasCloud: true, canBackup: true, hasInstaller: true, hasVersions: true, hasLanguages: true, hasDlc: true, readableVersions: true, managedByClient: false,
+      hasTool: true, hasCloud: true, canBackup: true, hasInstaller: true, hasVersions: true, hasLanguages: true, hasDlc: true, readableVersions: true, managedByClient: false, canVerify: true,
     });
     expect(storeCaps('epic')).toEqual({
-      hasTool: true, hasCloud: true, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: true, readableVersions: true, managedByClient: false,
+      hasTool: true, hasCloud: true, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: true, readableVersions: true, managedByClient: false, canVerify: true,
     });
     // Amazon is the first store with a tool but no cloud saves, no DLC and opaque versions.
     expect(storeCaps('amazon')).toEqual({
-      hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: false,
+      hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: false, canVerify: true,
     });
     // Steam's own client installs, updates and starts its games.
     expect(storeCaps('steam')).toEqual({
-      hasTool: false, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: true,
+      hasTool: false, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: true, canVerify: false,
     });
     expect([hasTool('steam'), hasCloud('amazon'), canBackup('epic'), hasInstaller('epic')]).toEqual([false, false, false, false]);
     expect([hasTool('epic'), hasCloud('epic'), canBackup('gog'), hasInstaller('gog')]).toEqual([true, true, true, true]);
@@ -114,8 +114,11 @@ describe('marks', () => {
     expect(storesLede(['amazon', 'epic', 'gog'])).toBe(
       `${start} GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder.`,
     );
-    // Phase 4 shows every store: the prototype's full line.
-    expect(storesLede()).toBe(storesLede(['amazon', 'epic', 'gog', 'steam']));
+    // Every store shown: the ItchStore prototype's full line, butler named before Steam.
+    expect(storesLede()).toBe(storesLede(['amazon', 'epic', 'gog', 'itch', 'steam']));
+    expect(storesLede()).toBe(
+      `${start} GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. itch.io games install with butler, itch.io’s own open-source tool, which keeps its login the same way. Steam games install and start through the Steam client.`,
+    );
     // The prototype's full line, every store shown.
     expect(storesLede(['amazon', 'epic', 'gog', 'steam'])).toBe(
       `${start} GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. Steam games install and start through the Steam client.`,

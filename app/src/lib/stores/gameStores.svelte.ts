@@ -43,16 +43,35 @@ type State = {
   libraries: Partial<Record<StoreSource, StoreLibrary>>;
   /** The last failed sign-in's error per store (shown on its Settings card). */
   loginErrors: Partial<Record<StoreSource, string>>;
+  /** The stores whose sign-in page is open in the system browser (itch.io's `waiting_for_browser`). */
+  waiting: StoreSource[];
   loaded: boolean;
 };
 
-const state = $state<State>({ statuses: [], libraries: {}, loginErrors: {}, loaded: false });
+const state = $state<State>({ statuses: [], libraries: {}, loginErrors: {}, waiting: [], loaded: false });
 
 // ── Pure helpers (exported for tests) ──────────────────────────────────
 
 /** Only the stores this build shows. */
 export function enabledStatuses(list: readonly StoreStatus[]): StoreStatus[] {
   return list.filter((s) => (ENABLED_STORES as readonly string[]).includes(s.source));
+}
+
+/**
+ * itch.io's `waiting_for_browser` as the connection it sits on: every screen
+ * but the itch.io card reads only connected / expired / not connected, so a
+ * browser sign-in shows as the store's state before it (expired when the
+ * status still names the account, else not connected), and the waiting
+ * stores are listed apart.
+ */
+export function settleBrowserWaits(list: readonly StoreStatus[]): { statuses: StoreStatus[]; waiting: StoreSource[] } {
+  const waiting: StoreSource[] = [];
+  const statuses = list.map((s) => {
+    if (s.connection !== 'waiting_for_browser') return s;
+    waiting.push(s.source);
+    return { ...s, connection: s.username.trim() !== '' ? ('expired' as const) : ('not_connected' as const) };
+  });
+  return { statuses, waiting };
 }
 
 /** The game with `key` in any loaded library, installed first. */
@@ -107,6 +126,10 @@ export const gameStores = {
   loginError(source: StoreSource): string {
     return state.loginErrors[source] ?? '';
   },
+  /** Whether the store's sign-in page is open in the system browser (itch.io). */
+  waitingForBrowser(source: StoreSource): boolean {
+    return state.waiting.includes(source);
+  },
 };
 
 // ── Writes ─────────────────────────────────────────────────────────────
@@ -116,15 +139,19 @@ export async function refreshLibrary(source: StoreSource): Promise<void> {
   try {
     const lib = await deps.api.storeLibrary(source);
     state.libraries = { ...state.libraries, [source]: lib };
-    // The library carries the freshest status too.
+    // The library carries the freshest status too (the other stores' waits stay as they were).
+    const others = state.waiting.filter((w) => w !== source);
     applyStatuses(state.statuses.map((s) => (s.source === source ? lib.status : s)));
+    state.waiting = [...others, ...state.waiting.filter((w) => w === source)];
   } catch {
     // Kept: the store's last library stays.
   }
 }
 
 function applyStatuses(list: readonly StoreStatus[]): void {
-  state.statuses = enabledStatuses(list);
+  const settled = settleBrowserWaits(enabledStatuses(list));
+  state.statuses = settled.statuses;
+  state.waiting = settled.waiting;
 }
 
 /** Re-reads every status, then the libraries of the stores with a rail group. */
@@ -136,6 +163,11 @@ export async function refreshGameStores(): Promise<void> {
   }
   state.loaded = true;
   await Promise.all(state.statuses.filter(storeShown).map((s) => refreshLibrary(s.source)));
+}
+
+/** Records a sign-in that failed before any `store-login` (itch.io's port 41275 busy). */
+export function setLoginError(source: StoreSource, error: string): void {
+  state.loginErrors = { ...state.loginErrors, [source]: error };
 }
 
 /** Clears the failed sign-in line (a new attempt starts). */
@@ -224,6 +256,7 @@ export function resetGameStoresForTest(): void {
   state.statuses = [];
   state.libraries = {};
   state.loginErrors = {};
+  state.waiting = [];
   state.loaded = false;
   started = null;
   noticeListeners.clear();

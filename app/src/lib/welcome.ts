@@ -11,6 +11,7 @@
 import type { RommStatus, StoreSource, StoreStatus } from './api';
 import { ENABLED_STORES, storeName } from './gamestores/marks';
 import { steamIdLine } from './gamestores/steam';
+import { ITCH_WELCOME_SUB } from './gamestores/itch';
 import { STOREFRONT_ORDER, type Storefront } from './romm/order';
 import { rommHost, WELCOME_ROMM_ROW } from './romm/words';
 
@@ -57,8 +58,9 @@ export const ROMM_EDIT = 'Edit';
 export const STORE_CONNECT = 'Connect…';
 
 /** How a row connects: the store's login window (Amazon, Epic, GOG), or a
- *  form inline in the row (RomM's sign-in form, Steam's card). */
-export type WelcomeRowKind = 'login' | 'romm' | 'steam';
+ *  form inline in the row (RomM's sign-in form, Steam's card, itch.io's card
+ *  with its browser sign-in and API key). */
+export type WelcomeRowKind = 'login' | 'romm' | 'steam' | 'itch';
 
 export type WelcomeRow = {
   id: Storefront;
@@ -77,6 +79,9 @@ function storeRow(source: StoreSource, status: StoreStatus | undefined): Welcome
   const connected = status?.connection === 'connected';
   if (source === 'steam') {
     return { id: source, name: storeName(source), kind: 'steam', connected, sub: connected && status ? steamIdLine(status) : STEAM_ROW.sub };
+  }
+  if (source === 'itch') {
+    return { id: source, name: storeName(source), kind: 'itch', connected, sub: connected && status ? `Signed in as ${status.username}` : ITCH_WELCOME_SUB };
   }
   return {
     id: source,

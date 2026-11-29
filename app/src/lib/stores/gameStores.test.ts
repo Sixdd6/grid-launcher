@@ -68,7 +68,7 @@ describe('the store', () => {
     expect(gameStores.installed('gog').map((g) => g.title)).toEqual(['Ashen Tide', 'Lanternfall', 'Brightwater']);
     expect(gameStores.available('gog')).toHaveLength(5);
     expect(gameStores.game('gog:1006')?.title).toBe('Marrowind Keep');
-    expect(gameStores.updates.map((g) => g.title)).toEqual(['Lanternfall']);
+    expect(gameStores.updates.map((g) => g.title)).toEqual(['Lanternfall', 'Kiln & Kettle']);
   });
 
   it('follows stores-changed and refreshes the libraries', async () => {

@@ -1,10 +1,8 @@
 // The external stores GRID knows, their marks and their tools (GameStores
 // README, designer decision 3: neutral monogram tiles in a store colour,
 // never a store's logo). Pure and UI-agnostic: the desktop and TV mode both
-// read it. Phase 4 shows all four stores: GOG, Epic Games, Amazon Games and
-// Steam (docs/stores-phase4-plan.md). itch.io is known here (its mark, caps
-// and tool, docs/stores-itch-plan.md) but not in `ENABLED_STORES` yet, so no
-// screen shows it.
+// read it. GOG, Epic Games, Amazon Games and Steam (docs/stores-phase4-plan.md)
+// and itch.io (docs/stores-itch-plan.md, Phase 4) all show.
 //
 // What a store can do is a capability here (`storeCaps`), never a
 // `source === 'gog'` check in a view: GOG, Epic and Amazon all have a tool,
@@ -36,8 +34,8 @@ export const STORE_MARKS: Record<StoreSource, StoreMark> = {
 /** Every store, alphabetical by name (designer decision 2: the rail's order). */
 export const STORE_ORDER: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'itch', 'steam'];
 
-/** The stores this build shows (Phase 4: all four; itch.io not yet). Every store list a person sees goes through it. */
-export const ENABLED_STORES: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'steam'];
+/** The stores this build shows. Every store list a person sees goes through it. */
+export const ENABLED_STORES: readonly StoreSource[] = ['amazon', 'epic', 'gog', 'itch', 'steam'];
 
 export function isEnabledStore(source: string): source is StoreSource {
   return (ENABLED_STORES as readonly string[]).includes(source);
@@ -101,15 +99,17 @@ export type StoreCaps = {
    * Game Settings, and "Running in Steam" with no Stop.
    */
   managedByClient: boolean;
+  /** Its tool can verify and repair an installed game's files (not butler: itch.io v1 has no Verify and repair). */
+  canVerify: boolean;
 };
 
 const CAPS: Record<StoreSource, StoreCaps> = {
-  gog: { hasTool: true, hasCloud: true, canBackup: true, hasInstaller: true, hasVersions: true, hasLanguages: true, hasDlc: true, readableVersions: true, managedByClient: false },
-  epic: { hasTool: true, hasCloud: true, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: true, readableVersions: true, managedByClient: false },
-  amazon: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: false },
-  steam: { hasTool: false, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: true },
+  gog: { hasTool: true, hasCloud: true, canBackup: true, hasInstaller: true, hasVersions: true, hasLanguages: true, hasDlc: true, readableVersions: true, managedByClient: false, canVerify: true },
+  epic: { hasTool: true, hasCloud: true, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: true, readableVersions: true, managedByClient: false, canVerify: true },
+  amazon: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: false, canVerify: true },
+  steam: { hasTool: false, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: false, managedByClient: true, canVerify: false },
   // itch.io v1: butler installs; no cloud saves, drive backups or DLC (docs/stores-itch-plan.md).
-  itch: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: true, managedByClient: false },
+  itch: { hasTool: true, hasCloud: false, canBackup: false, hasInstaller: false, hasVersions: false, hasLanguages: false, hasDlc: false, readableVersions: true, managedByClient: false, canVerify: false },
 };
 
 export function storeCaps(source: StoreSource): StoreCaps {
@@ -142,6 +142,10 @@ export function readableVersions(source: StoreSource): boolean {
 
 export function managedByClient(source: StoreSource): boolean {
   return CAPS[source].managedByClient;
+}
+
+export function canVerify(source: StoreSource): boolean {
+  return CAPS[source].canVerify;
 }
 
 /** The installed version a person can read ("2.1"), or `''` (none, or an opaque id: Amazon). */
@@ -217,8 +221,9 @@ export function storesLede(enabled: readonly StoreSource[] = ENABLED_STORES): st
       : tools.length > 1
         ? ` GRID installs ${listWords(tools)} games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder.`
         : '';
+  const itch = enabled.includes('itch') ? ' itch.io games install with butler, itch.io’s own open-source tool, which keeps its login the same way.' : '';
   const steam = enabled.includes('steam') ? ' Steam games install and start through the Steam client.' : '';
-  return start + how + steam;
+  return start + how + itch + steam;
 }
 
 /** Why a store's games can't go on a backup drive; `''` for GOG, which can. */

@@ -8,7 +8,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import type { DownloadEntry, DriveInfo, GameSession, InstalledGame, RommConnection, RommStatus, SteamTestResult } from '../api';
-import { FAKE_INSTALLERS, FakeStores, NOT_HANDLED, type FakeScenario, type FakeSource } from './fakeApi';
+import { FAKE_INSTALLERS, FakeStores, NOT_HANDLED, type FakeItchKey, type FakeItchLogin, type FakeScenario, type FakeSource } from './fakeApi';
 
 const GB = 1024 ** 3;
 const now = () => Math.floor(Date.now() / 1000);
@@ -31,13 +31,13 @@ const UI = {
   video_volume: 50,
 };
 
-function installedRow(title: string, source: 'gog' | 'epic' | 'amazon' | 'steam' | 'romm', storeId: string, platform: string, played: number): InstalledGame {
+function installedRow(title: string, source: 'gog' | 'epic' | 'amazon' | 'steam' | 'itch' | 'romm', storeId: string, platform: string, played: number): InstalledGame {
   return {
     title,
     platform,
     source,
     store_id: storeId,
-    platform_slug: source === 'gog' ? 'gog' : source === 'epic' || source === 'amazon' ? 'win' : source === 'steam' ? 'steam' : platform.toLowerCase(),
+    platform_slug: source === 'gog' ? 'gog' : source === 'epic' || source === 'amazon' ? 'win' : source === 'steam' ? 'steam' : source === 'itch' ? 'itch' : platform.toLowerCase(),
     rom_id: source === 'romm' ? Number(storeId) : null,
     rom_file_name: '',
     archive_path: '',
@@ -103,6 +103,13 @@ export function installDevMock(): void {
       .filter((g) => g.installed)
       .map((g) => installedRow(g.title, 'amazon', g.store_id, 'Amazon Games', g.title === 'Fogline' ? now() - 30 * 86400 : 0)),
     // Moonlit Ferry was played today, Deep Field Radio a week ago, Old Brick Road never (the prototype's s1–s3).
+    // Moss Lantern was played yesterday, Tin Moon Diner 5 days ago, Kiln & Kettle 2 weeks ago (the prototype's i1–i3).
+    ...fake
+      .gamesOf('itch')
+      .filter((g) => g.installed)
+      .map((g) =>
+        installedRow(g.title, 'itch', g.store_id, 'itch.io', g.store_id === '48101' ? now() - 86400 : g.store_id === '48102' ? now() - 5 * 86400 : g.store_id === '48103' ? now() - 14 * 86400 : 0),
+      ),
     ...fake
       .gamesOf('steam')
       .filter((g) => g.installed)
@@ -147,6 +154,8 @@ export function installDevMock(): void {
     list_games: () => [],
     get_ui_mode: () => ({ mode: tvMode ? 'tv' : 'desktop', started_with_tv: tvMode, fullscreen: false }),
     setup_status: () => ({ needed: false }),
+    // `?welcome` opens the first-run welcome (its store rows, itch.io's card in place).
+    welcome_status: () => ({ needed: new URLSearchParams(window.location.search).has('welcome') }),
     clipboard_has_text: () => false,
     list_pads: () => [],
     list_sessions: () => ({ sessions: [...sessions], warning: null }),
@@ -212,6 +221,14 @@ export function installDevMock(): void {
     },
     { shouldMockEvents: true },
   );
+  // The ItchStore prototype's boot (`itBoot`): a Paper Fox Run install queued
+  // behind the running GOG install, and a finished Moss Lantern update.
+  const pf = fake.games.find((g) => g.key === 'itch:48104');
+  const ml = fake.games.find((g) => g.key === 'itch:48101');
+  if (pf && ml) {
+    void fake.handle('store_install', { request: { key: pf.key, platform: 'linux', language: '', dlc_ids: [], install_dir: '', compat_tool: '', upload_id: '710401' } });
+    fake.entries.push({ ...fake.entries[fake.entries.length - 1], id: 8999, kind: 'store_update', title: ml.title, source_id: ml.key, status: 'completed', total_bytes: ml.download_bytes, downloaded_bytes: ml.download_bytes });
+  }
   setInterval(() => fake.tick(), 700);
   // RomM installer-archive rows for the Downloads states.
   rommRows.push(
@@ -229,6 +246,12 @@ export function installDevMock(): void {
     fake,
     scenario: (s: FakeScenario, source: FakeSource = 'gog') => fake.scenario(s, source),
     nextSteamTest: (r: SteamTestResult) => (fake.nextSteamTest = r),
+    // itch.io (the ItchStore prototype's dashed selects): what the next
+    // Sign in with itch.io and the next pasted key do, and "finish in the
+    // browser" while the card waits.
+    nextItchLogin: (r: FakeItchLogin) => (fake.nextItchLogin = r),
+    nextItchKey: (r: FakeItchKey) => (fake.nextItchKey = r),
+    itchFinish: () => fake.itchFinish(),
     romm: setRomm,
     endSession: () => {
       sessions.splice(0, sessions.length);

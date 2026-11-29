@@ -35,7 +35,7 @@ describe('Amazon Games fake data', () => {
   });
   it('lists Amazon first and has no cloud conflict to make', () => {
     const fake = new FakeStores();
-    expect((fake.handle('stores_status', {}) as { source: string }[]).map((s) => s.source)).toEqual(['amazon', 'epic', 'gog', 'steam']);
+    expect((fake.handle('stores_status', {}) as { source: string }[]).map((s) => s.source)).toEqual(['amazon', 'epic', 'gog', 'itch', 'steam']);
     fake.scenario('cloudConflict', 'amazon');
     expect(fake.gamesOf('amazon').every((g) => g.cloud !== 'conflict')).toBe(true);
     fake.scenario('update', 'amazon');
