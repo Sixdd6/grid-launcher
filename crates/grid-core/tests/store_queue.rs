@@ -12,6 +12,7 @@ use grid_core::library::queue::{
 };
 use grid_core::library::registry::{InstalledGame, Registry};
 use grid_core::library::{InstallService, LibraryError};
+use grid_core::stores::offline::InstallerReason;
 use grid_core::stores::{GameKey, GameSource, StoreKind};
 
 const BUDGET: Duration = Duration::from_secs(10);
@@ -260,4 +261,71 @@ fn the_wizard_check_defaults_to_yes_and_can_be_replaced() {
     assert!((h.service.wizard_allowed())());
     h.service.set_wizard_allowed(Arc::new(|| false));
     assert!(!(h.service.wizard_allowed())());
+}
+
+/// A runner whose finalize fails as a setup program with no silent mode
+/// (TV mode) and reports the setup program it kept.
+struct KeptSetupRunner {
+    kept: std::path::PathBuf,
+}
+
+impl StoreJobRunner for KeptSetupRunner {
+    fn download(
+        &self,
+        _cancel: &AtomicBool,
+        progress: &mut dyn FnMut(u64, u64, f64),
+    ) -> Result<(), LibraryError> {
+        progress(100, 100, 0.0);
+        Ok(())
+    }
+
+    fn finalize(&self, _sink: &mut dyn StoreProgressSink) -> Result<String, LibraryError> {
+        Err(LibraryError::InstallerSilentFailed {
+            reason: InstallerReason::NoSilentMode,
+            kept: true,
+        })
+    }
+
+    fn kept_installer(&self) -> Vec<std::path::PathBuf> {
+        vec![self.kept.clone()]
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delete_installer_removes_a_store_jobs_kept_setup_program() {
+    let h = harness();
+    let kept = h
+        ._dir
+        .path()
+        .join(".grid-kept-setups")
+        .join("48-FrogSetup.exe");
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::write(&kept, b"MZ").unwrap();
+    let id = h
+        .service
+        .enqueue_store_job(StoreJob {
+            source: StoreKind::Itch,
+            store_id: "48".into(),
+            op: StoreOp::Install,
+            title: "Frog Pond".into(),
+            drive: None,
+            runner: Arc::new(KeptSetupRunner { kept: kept.clone() }),
+        })
+        .unwrap()
+        .expect("admitted");
+    assert!(wait_for_status(&h.service, id, DownloadStatus::Failed).await);
+    let entry = h
+        .service
+        .snapshot()
+        .entries
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap();
+    let failure = entry.failure.expect("a failure code");
+    assert!(failure.kept);
+    assert_eq!(failure.reason_code, Some(InstallerReason::NoSilentMode));
+    assert!(kept.is_file(), "the setup program was kept");
+    h.service.delete_installer(id).unwrap();
+    assert!(!kept.exists());
+    assert!(h.service.snapshot().entries.iter().all(|e| e.id != id));
 }

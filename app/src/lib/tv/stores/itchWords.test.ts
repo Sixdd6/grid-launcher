@@ -230,4 +230,18 @@ describe('Downloads: a setup program with no silent mode (TVItchStore § Downloa
     expect(deletesInstaller(disk)).toBe(true);
     expect(tvStoreActions(disk, 'Saltmarsh Radio').map((a) => a.act)).toEqual(['retry', 'delete_installer', 'dismiss', 'open']);
   });
+
+  it('knows the failure by its reason code first, its words only without one', () => {
+    const coded = row({ ...failed, failure: { ...failed.failure!, reason: '', reason_code: 'no_silent_mode' } });
+    expect(isItchNoSilent(coded)).toBe(true);
+    expect(tvStoreActions(coded, 'Saltmarsh Radio').map((a) => a.act)).toEqual(['delete_installer', 'dismiss', 'open']);
+    // A code that says otherwise wins over the words.
+    const disk = row({ ...failed, failure: { ...failed.failure!, reason_code: 'disk_full' } });
+    expect(isItchNoSilent(disk)).toBe(false);
+    expect(tvStoreActions(disk, 'Saltmarsh Radio').map((a) => a.act)).toEqual(['retry', 'delete_installer', 'dismiss', 'open']);
+    expect(isItchNoSilent(row({ ...failed, failure: { ...failed.failure!, reason_code: null } }))).toBe(true);
+    // Another store's row, or a row still running, is not this failure.
+    expect(isItchNoSilent(row({ ...coded, source_id: 'gog:1' }))).toBe(false);
+    expect(isItchNoSilent(row({ ...coded, status: 'installing' }))).toBe(false);
+  });
 });

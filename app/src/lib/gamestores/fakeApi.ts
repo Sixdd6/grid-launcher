@@ -894,8 +894,8 @@ export class FakeStores {
         e.install_processed_bytes = Math.min(e.install_total_bytes, e.install_processed_bytes + Math.round(e.install_total_bytes * step));
         if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3 && !this.wizardAllowed) {
           e.status = 'failed';
-          e.failure = { code: 'installer_silent_failed', base_title: '', base_gog_id: '', kept: true, reason: 'its setup program has no silent mode' };
-          e.error = 'Couldn’t run the setup program silently: its setup program has no silent mode.';
+          e.failure = { code: 'installer_silent_failed', base_title: '', base_gog_id: '', kept: true, reason: 'its setup program has no silent mode', reason_code: 'no_silent_mode' };
+          e.error = "Couldn't run the installer silently: its setup program has no silent mode. The installer was kept.";
           moved = true;
         } else if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3) {
           // No silent mode: its setup window opens (Downloads raises the card).

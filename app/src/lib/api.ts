@@ -546,7 +546,16 @@ export type JobFailure = {
    * build's program is built for ("Linux ARM64"); `''` for the other codes.
    */
   reason: string;
+  /**
+   * `installer_silent_failed`: the same reason as a code (grid-core
+   * `InstallerReason`), so a reason is told apart without matching its words;
+   * `null` (or absent) for the other codes.
+   */
+  reason_code?: InstallerReasonCode | null;
 };
+
+/** Why an installer's silent runs failed (grid-core `stores::offline::InstallerReason`). */
+export type InstallerReasonCode = 'disk_full' | 'file_in_use' | 'damaged' | 'cancelled' | 'unknown' | 'no_silent_mode';
 
 export type DownloadEntry = {
   id: number;

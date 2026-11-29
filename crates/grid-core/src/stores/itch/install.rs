@@ -15,7 +15,12 @@
 //! ([`super::launch::choose_target`]). Then it writes the row through
 //! [`super::row::itch_row`]. A fresh install that fails or is cancelled in
 //! the finalize is uninstalled again (butler's cave and GRID's folder), so
-//! a failed install leaves no row and no files.
+//! a failed install leaves no row and no files, with one exception: a setup
+//! program that couldn't run silently where its window may not open (TV
+//! mode, [`LibraryError::InstallerSilentFailed`]) is moved to
+//! [`KEPT_DIR`] under GRID's itch folder first, and the job reports it
+//! ([`StoreJobRunner::kept_installer`]) for Downloads' Delete setup
+//! program.
 //!
 //! The butlerd client is async and the job halves run on the blocking
 //! pool: each half drives its calls on the app's runtime
@@ -52,6 +57,20 @@ use crate::stores::{StoreError, StoreKind};
 const CANCEL_POLL: Duration = Duration::from_millis(100);
 /// How long a cancelled `Install.Perform` has to wind down.
 const CANCEL_WAIT: Duration = Duration::from_secs(10);
+
+/// The folder under GRID's itch folder ([`ItchJobCtx::install_root`]) that
+/// keeps a setup program which couldn't run silently, after its failed
+/// fresh install was rolled back. Hidden, and holds no butler receipt, so
+/// butler's location scan passes it by.
+pub const KEPT_DIR: &str = ".grid-kept-setups";
+
+/// Where a fresh install of `game_id` keeps its setup program `file_name`
+/// ([`KEPT_DIR`]).
+pub fn kept_setup_path(install_root: &Path, game_id: i64, file_name: &str) -> PathBuf {
+    install_root
+        .join(KEPT_DIR)
+        .join(format!("{game_id}-{file_name}"))
+}
 
 /// The finished entry's warning when GRID found no program to start.
 pub const NO_TARGET_WARNING: &str =
@@ -355,6 +374,9 @@ struct ItchJob {
     /// The installed row (an update).
     old_row: Option<InstalledGame>,
     performed: Mutex<Option<Performed>>,
+    /// The setup program the last failed finalize kept
+    /// ([`StoreJobRunner::kept_installer`]).
+    kept_setup: Mutex<Option<PathBuf>>,
 }
 
 /// The install job for `req`.
@@ -370,6 +392,7 @@ pub fn install_job(req: ItchInstallRequest, ctx: ItchJobCtx) -> StoreJob {
         compat_tool: req.compat_tool,
         old_row: None,
         performed: Mutex::new(None),
+        kept_setup: Mutex::new(None),
     })
 }
 
@@ -398,6 +421,7 @@ pub fn update_job(row: &InstalledGame, update: &ItchUpdate, ctx: ItchJobCtx) -> 
         compat_tool: row.native_compat_tool.clone(),
         old_row: Some(row.clone()),
         performed: Mutex::new(None),
+        kept_setup: Mutex::new(None),
     })
 }
 
@@ -615,6 +639,26 @@ impl ItchJob {
         }
     }
 
+    /// Keeps the setup program a failed finalize left in the install
+    /// folder. A fresh install's is moved to [`kept_setup_path`] (its
+    /// folder is about to be rolled back); an update's stays where it is,
+    /// in the installed game's folder. Returns where it is now, `None` when
+    /// there is none or it couldn't be moved.
+    fn keep_setup(&self, performed: &Performed, fresh: bool) -> Option<PathBuf> {
+        let setup = detect_setup(&performed.install_dir, &self.upload)?;
+        if !fresh {
+            return Some(setup.path);
+        }
+        let name = setup.path.file_name()?.to_string_lossy().into_owned();
+        let kept = kept_setup_path(&self.ctx.install_root, self.game.id, &name);
+        fs::create_dir_all(kept.parent()?).ok()?;
+        if fs::rename(&setup.path, &kept).is_err() {
+            // Another file system: copy it out instead.
+            fs::copy(&setup.path, &kept).ok()?;
+        }
+        Some(kept)
+    }
+
     /// Undoes a fresh install that failed in the finalize: butler's cave,
     /// then whatever GRID put in its folder.
     fn roll_back(&self, performed: &Performed) {
@@ -700,15 +744,30 @@ impl StoreJobRunner for ItchJob {
         let placed = match self.place(&performed, sink) {
             Ok(placed) => placed,
             Err(error) => {
+                // A setup program that couldn't run silently (TV mode) is
+                // kept for Delete setup program, out of the folder a fresh
+                // install's roll back removes.
+                let kept = match &error {
+                    LibraryError::InstallerSilentFailed { .. } => {
+                        self.keep_setup(&performed, fresh)
+                    }
+                    _ => None,
+                };
+                let earlier =
+                    std::mem::replace(&mut *self.kept_setup.lock().unwrap(), kept.clone());
+                // A retry that failed another way: no row offers Delete for
+                // the earlier attempt's kept setup program any more.
+                if let Some(earlier) = earlier.filter(|p| fresh && Some(p) != kept.as_ref()) {
+                    let _ = fs::remove_file(earlier);
+                }
                 if fresh {
                     self.roll_back(&performed);
-                    // The cave and its setup file are gone with it.
-                    if let LibraryError::InstallerSilentFailed { reason, .. } = error {
-                        return Err(LibraryError::InstallerSilentFailed {
-                            reason,
-                            kept: false,
-                        });
-                    }
+                }
+                if let LibraryError::InstallerSilentFailed { reason, .. } = error {
+                    return Err(LibraryError::InstallerSilentFailed {
+                        reason,
+                        kept: kept.is_some(),
+                    });
                 }
                 return Err(error);
             }
@@ -723,8 +782,19 @@ impl StoreJobRunner for ItchJob {
             }
         };
         self.ctx.registry.upsert_store(&row)?;
+        // A retry that installed: an earlier attempt's kept setup program
+        // isn't needed any more.
+        if let Some(kept) = self.kept_setup.lock().unwrap().take() {
+            if fresh {
+                let _ = fs::remove_file(kept);
+            }
+        }
         sink.progress(1, 1);
         Ok(placed.warning)
+    }
+
+    fn kept_installer(&self) -> Vec<PathBuf> {
+        self.kept_setup.lock().unwrap().iter().cloned().collect()
     }
 }
 

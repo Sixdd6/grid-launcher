@@ -5,10 +5,11 @@
 // itch.io's shared rules (sign-in error kinds, build titles, the hidden
 // counts) are `gamestores/itch.ts`'s, imported; this module holds only where
 // the TV prototype words or lays things out its own way. Pure.
-import type { DownloadEntry, StoreGame, StoreInstallOptions, StoreStatus, StoreVersionOption } from '../../api';
+import type { StoreGame, StoreInstallOptions, StoreStatus, StoreVersionOption } from '../../api';
 import {
-  isItchGameRow,
+  isItchNoSilent,
   ITCH_BUILD_NOTE,
+  ITCH_NO_SILENT_LINE,
   itchBuildSub,
   itchBuildTitle,
   itchDisconnectConfirm,
@@ -279,18 +280,9 @@ export function itchBuildFact(game: StoreGame, defaultFile: string): string {
 
 // ── Downloads: a setup program with no silent mode ──────────────────────
 
-const NO_SILENT = /no silent mode/i;
-
-/**
- * An itch.io row whose setup program has no silent mode, so TV mode (which
- * installs silently only) stopped and kept it: the backend's
- * `installer_silent_failed` with that reason.
- */
-export function isItchNoSilent(e: DownloadEntry): boolean {
-  return isItchGameRow(e) && e.status === 'failed' && e.failure?.code === 'installer_silent_failed' && NO_SILENT.test(e.failure.reason ?? '');
-}
-
-export const ITCH_NO_SILENT_LINE = 'Failed · This setup program has no silent mode, and TV mode installs silently only. The setup program was kept.';
+// The recognizer and the row's line are shared with the desktop
+// (`gamestores/itch.ts`): the `no_silent_mode` reason code, else its words.
+export { isItchNoSilent, ITCH_NO_SILENT_LINE };
 export const ITCH_NO_SILENT_SUB = 'itch.io · This setup program has no silent mode, and TV mode installs silently only.';
 
 /** The card when it fails: no Retry (it would fail the same way). */

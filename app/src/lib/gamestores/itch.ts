@@ -322,9 +322,27 @@ export function isItchGameRow(e: DownloadEntry): boolean {
   return e.job === 'store' && e.kind !== 'store_tool' && e.source_id.startsWith('itch:');
 }
 
+const NO_SILENT = /no silent mode/i;
+
+/**
+ * An itch.io row whose setup program has no silent mode, so TV mode (which
+ * installs silently only) stopped and kept it: the backend's
+ * `installer_silent_failed` with the `no_silent_mode` reason code (its
+ * words, for a row without a code).
+ */
+export function isItchNoSilent(e: DownloadEntry): boolean {
+  if (!isItchGameRow(e) || e.status !== 'failed' || e.failure?.code !== 'installer_silent_failed') return false;
+  const code = e.failure.reason_code ?? null;
+  return code !== null ? code === 'no_silent_mode' : NO_SILENT.test(e.failure.reason ?? '');
+}
+
+export const ITCH_NO_SILENT_LINE = 'Failed · This setup program has no silent mode, and TV mode installs silently only. The setup program was kept.';
+
 /** An itch.io row's line where it differs from the other stores', else `null`. */
 export function itchEntryLine(e: DownloadEntry, pct: number): string | null {
   if (!isItchGameRow(e)) return null;
+  // Failed in TV mode, seen on the desktop: the same words.
+  if (isItchNoSilent(e)) return ITCH_NO_SILENT_LINE;
   if (e.status === 'completed' && e.kind === 'store_install' && (e.phase === 'installer_silent' || e.phase === 'installer_wizard')) {
     return 'Installed · ran its setup program';
   }

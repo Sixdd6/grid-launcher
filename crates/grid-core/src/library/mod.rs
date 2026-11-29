@@ -4513,6 +4513,19 @@ impl InstallService {
                     if !detail.is_empty() {
                         self.queue.lock().unwrap().set_detail(id, &detail);
                     }
+                })
+                .inspect_err(|error| {
+                    // What Delete installer removes (an itch.io setup
+                    // program its silent runs couldn't install, TV mode).
+                    if matches!(
+                        error,
+                        LibraryError::InstallerSilentFailed { kept: true, .. }
+                    ) {
+                        let files = job.runner.kept_installer();
+                        if !files.is_empty() {
+                            self.remember_installer(job.game_key().to_string(), files);
+                        }
+                    }
                 }),
         };
         (result, warning)

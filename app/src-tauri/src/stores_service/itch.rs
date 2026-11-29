@@ -1477,6 +1477,10 @@ impl ItchStore {
                     completed: matches!(entry.status, DownloadStatus::Completed),
                     failed: matches!(entry.status, DownloadStatus::Failed),
                     error: entry.error.clone(),
+                    silent_failed: entry.failure.as_ref().is_some_and(|failure| {
+                        failure.code
+                            == grid_core::library::queue::FailureCode::InstallerSilentFailed
+                    }),
                 })
                 .collect(),
         );
@@ -1502,6 +1506,12 @@ impl ItchStore {
             announced.retain(|id| live.contains(id));
         }
         for entry in &finished {
+            // A setup program fails silently only where GRID may not open
+            // its window (TV mode), which words that card itself ("Couldn't
+            // install <title> silently"), as for GOG.
+            if entry.failed && entry.silent_failed {
+                continue;
+            }
             if entry.completed && entry.kind == "store_update" {
                 let id = entry.key[prefix.len()..].to_string();
                 let mut state = self.state.lock().unwrap();
@@ -2289,6 +2299,9 @@ struct JobRow {
     completed: bool,
     failed: bool,
     error: String,
+    /// Its setup program's silent runs failed where GRID may not open the
+    /// setup window (TV mode).
+    silent_failed: bool,
 }
 
 /// butler's download size for the cards.
@@ -4156,6 +4169,7 @@ mod tests {
             completed,
             failed: !completed,
             error: "no Internet connection".into(),
+            silent_failed: false,
         }
     }
 
@@ -4179,6 +4193,12 @@ mod tests {
         let mut other = job_row(4, "store_install", true);
         other.key = "gog:1".into();
         h.service.observe_rows(vec![other]);
+        assert_eq!(h.notices().len(), 3);
+        // A setup program that couldn't run silently: TV mode raises its
+        // own card.
+        let mut silent = job_row(5, "store_install", false);
+        silent.silent_failed = true;
+        h.service.observe_rows(vec![silent]);
         assert_eq!(h.notices().len(), 3);
     }
 

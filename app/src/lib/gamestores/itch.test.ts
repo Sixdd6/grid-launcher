@@ -20,7 +20,9 @@ import { storeEntryLine } from './downloads';
 import { baseItchStatus, FakeStores, FAKE_ITCH_KEY } from './fakeApi';
 import { initialChoice, installDialogView, installRequest } from './install';
 import {
+  ITCH_NO_SILENT_LINE,
   ITCH_SIGNIN_ERRORS,
+  isItchNoSilent,
   itchAccountLine,
   itchBuildRows,
   itchBuildsInfo,
@@ -309,6 +311,21 @@ describe('Downloads for itch.io', () => {
     expect(itchWizardCard('Saltmarsh Radio').text).toBe(
       'The Saltmarsh Radio setup program couldn’t run silently, so its setup window opened. Finish it there; GRID adds the game when it closes.',
     );
+  });
+
+  it('a setup program with no silent mode that failed in TV mode reads the same on the desktop', () => {
+    const failure = { code: 'installer_silent_failed' as const, base_title: '', base_gog_id: '', kept: true, reason: 'its setup program has no silent mode', reason_code: 'no_silent_mode' as const };
+    const failed = row({ status: 'failed', failure });
+    expect(isItchNoSilent(failed)).toBe(true);
+    expect(storeEntryLine(failed)).toBe(ITCH_NO_SILENT_LINE);
+    // By its code, not its words; the words only without a code.
+    expect(isItchNoSilent(row({ status: 'failed', failure: { ...failure, reason: '' } }))).toBe(true);
+    expect(isItchNoSilent(row({ status: 'failed', failure: { ...failure, reason_code: 'damaged' } }))).toBe(false);
+    expect(isItchNoSilent(row({ status: 'failed', failure: { ...failure, reason_code: undefined } }))).toBe(true);
+    // Another silent failure keeps the shared failed line.
+    const disk = row({ status: 'failed', error: 'x', failure: { ...failure, reason: 'there isn’t enough disk space', reason_code: 'disk_full' } });
+    expect(storeEntryLine(disk)).not.toBe(ITCH_NO_SILENT_LINE);
+    expect(storeEntryLine(disk).startsWith('Failed · ')).toBe(true);
   });
 });
 

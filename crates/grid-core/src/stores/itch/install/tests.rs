@@ -296,14 +296,15 @@ mod jobs {
     /// Exits every setup run with `exit`; a success writes `Frog.exe` into
     /// the NSIS `/D=` folder.
     struct Setup {
-        exit: Option<i32>,
+        exit: Mutex<Option<i32>>,
         runs: Mutex<Vec<Vec<String>>>,
     }
 
     impl InstallerSpawner for Setup {
         fn spawn(&self, cmd: &InstallerCommand) -> io::Result<Box<dyn InstallerProcess>> {
             self.runs.lock().unwrap().push(cmd.argv.clone());
-            if self.exit == Some(0) {
+            let exit = *self.exit.lock().unwrap();
+            if exit == Some(0) {
                 if let Some(dir) = cmd.argv.iter().find_map(|a| a.strip_prefix("/D=")) {
                     let dir = dir.strip_prefix("Z:").unwrap_or(dir).replace('\\', "/");
                     fs::create_dir_all(&dir)?;
@@ -311,7 +312,7 @@ mod jobs {
                     fs::write(Path::new(&dir).join("unins000.exe"), b"MZ")?;
                 }
             }
-            Ok(Box::new(Done(self.exit)))
+            Ok(Box::new(Done(exit)))
         }
     }
 
@@ -426,7 +427,7 @@ mod jobs {
             .unwrap();
         let registry = Arc::new(Registry::open(&dir.path().join("reg.db")).unwrap());
         let setup = Arc::new(Setup {
-            exit: setup_exit,
+            exit: Mutex::new(setup_exit),
             runs: Mutex::new(Vec::new()),
         });
         let mut ctx = ItchJobCtx::new(
@@ -615,7 +616,7 @@ mod jobs {
     }
 
     #[test]
-    fn a_failed_setup_leaves_no_row_and_no_cave() {
+    fn a_failed_setup_leaves_no_row_and_no_cave_but_keeps_the_setup() {
         let env = env(vec![("FrogSetup.exe", nsis())], no_targets, Some(2));
         let job = install_job(request(up(5, Some("all"), None)), env.ctx.clone());
         job.runner
@@ -626,14 +627,124 @@ mod jobs {
         assert!(
             matches!(
                 error,
-                LibraryError::InstallerSilentFailed { kept: false, .. }
+                LibraryError::InstallerSilentFailed { kept: true, .. }
             ),
             "{error:?}"
         );
-        assert!(!error.to_string().contains("kept"));
+        assert!(error.to_string().ends_with("The installer was kept."));
         assert_eq!(env.called("Uninstall.Perform")[0]["caveId"], "cave-1");
         assert!(!env.root.join("frog-pond").exists());
         assert!(env.row().is_none());
+        // The setup program survives the roll back, where Delete finds it.
+        let kept = kept_setup_path(&env.root, 48, "FrogSetup.exe");
+        assert_eq!(job.runner.kept_installer(), vec![kept.clone()]);
+        assert_eq!(fs::read(&kept).unwrap(), nsis());
+    }
+
+    #[test]
+    fn a_setup_with_no_silent_mode_fails_with_its_reason_and_is_kept() {
+        // A setup program GRID can't name: no silent run, and TV mode opens
+        // no window.
+        let env = env(
+            vec![("FrogSetup.exe", b"MZ no silent mode".to_vec())],
+            no_targets,
+            Some(0),
+        );
+        let mut upload = up(5, Some("all"), None);
+        upload.filename = "FrogSetup.exe".into();
+        let job = install_job(request(upload), env.ctx.clone());
+        job.runner
+            .download(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        let mut sink = Sink { phases: Vec::new() };
+        let error = job.runner.finalize(&mut sink).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                LibraryError::InstallerSilentFailed {
+                    reason: crate::stores::offline::InstallerReason::NoSilentMode,
+                    kept: true,
+                }
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "Couldn't run the installer silently: its setup program has no silent mode. \
+             The installer was kept."
+        );
+        let failure = crate::library::queue::JobFailure::from_error(&error).unwrap();
+        assert_eq!(failure.reason, "its setup program has no silent mode");
+        assert_eq!(
+            failure.reason_code,
+            Some(crate::stores::offline::InstallerReason::NoSilentMode)
+        );
+        assert!(env.setup.runs.lock().unwrap().is_empty(), "nothing ran");
+        // butler's cave and the folder are rolled back; the setup program
+        // was moved out first.
+        assert_eq!(env.called("Uninstall.Perform")[0]["caveId"], "cave-1");
+        assert!(!env.root.join("frog-pond").exists());
+        assert!(env.row().is_none());
+        let kept = kept_setup_path(&env.root, 48, "FrogSetup.exe");
+        assert_eq!(fs::read(&kept).unwrap(), b"MZ no silent mode");
+        assert_eq!(job.runner.kept_installer(), vec![kept]);
+    }
+
+    #[test]
+    fn a_retry_that_installs_deletes_the_kept_setup() {
+        let env = env(vec![("FrogSetup.exe", nsis())], no_targets, Some(2));
+        let mut upload = up(5, Some("all"), None);
+        upload.filename = "FrogSetup.exe".into();
+        let job = install_job(request(upload), env.ctx.clone());
+        job.runner
+            .download(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        let mut sink = Sink { phases: Vec::new() };
+        job.runner.finalize(&mut sink).unwrap_err();
+        let kept = kept_setup_path(&env.root, 48, "FrogSetup.exe");
+        assert!(kept.is_file());
+        // The same runner again (Downloads' Retry): the setup program
+        // installs this time and the kept one goes.
+        *env.setup.exit.lock().unwrap() = Some(0);
+        job.runner
+            .download(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        job.runner.finalize(&mut sink).unwrap();
+        assert!(env.row().is_some());
+        assert!(!kept.exists());
+        assert!(job.runner.kept_installer().is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_or_failed_setup_window_keeps_nothing() {
+        // Desktop mode: the window's cancel and its error both roll the
+        // fresh install back with the setup program ("The download was
+        // removed."); only a silent failure keeps it.
+        for (exit, cancelled) in [(Some(2), true), (Some(9), false)] {
+            let env = env(
+                vec![("FrogSetup.exe", b"MZ no silent mode".to_vec())],
+                no_targets,
+                exit,
+            );
+            let mut ctx = env.ctx.clone();
+            ctx.wizard_allowed = Arc::new(|| true);
+            let mut upload = up(5, Some("all"), None);
+            upload.filename = "FrogSetup.exe".into();
+            let job = install_job(request(upload), ctx);
+            job.runner
+                .download(&AtomicBool::new(false), &mut |_, _, _| {})
+                .unwrap();
+            let mut sink = Sink { phases: Vec::new() };
+            let error = job.runner.finalize(&mut sink).unwrap_err();
+            if cancelled {
+                assert!(matches!(error, LibraryError::Cancelled), "{error:?}");
+            } else {
+                assert!(matches!(error, LibraryError::InstallerExit(9)), "{error:?}");
+            }
+            assert!(job.runner.kept_installer().is_empty());
+            assert!(!env.root.join("frog-pond").exists());
+            assert!(!kept_setup_path(&env.root, 48, "FrogSetup.exe").exists());
+        }
     }
 
     #[test]

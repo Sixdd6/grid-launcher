@@ -451,17 +451,27 @@ pub struct ExeRun<'a> {
 /// Errors: [`LibraryError::Cancelled`] (GRID's cancel, or the user's in the
 /// setup window), [`LibraryError::InstallerSilentFailed`] `{ kept: true }`
 /// when both silent runs failed and the wizard isn't allowed (the reason
-/// of the last run that named one), [`LibraryError::InstallerExit`] when
+/// of the last run that named one; [`InstallerReason::NoSilentMode`], with
+/// no run made, for a flavor with no silent runs), [`LibraryError::InstallerExit`] when
 /// the setup window failed, and [`LibraryError::InstallerRefused`] when no
 /// command can be built (no compat tool, umu-run missing).
 pub fn run_exe(run: &ExeRun<'_>, sink: &mut dyn StoreProgressSink) -> Result<(), LibraryError> {
+    let attempts = run.flavor.attempts(run.wizard_allowed);
+    // A setup program with no silent mode, where its window may not open:
+    // nothing can run.
+    if attempts.is_empty() {
+        return Err(LibraryError::InstallerSilentFailed {
+            reason: InstallerReason::NoSilentMode,
+            kept: true,
+        });
+    }
     let native = host_os().starts_with("win");
     fs::create_dir_all(run.dest)?;
     let logs = log_dir(run.dest)?;
     let dir_arg = windows_path(run.dest, native);
     let setup_arg = windows_path(run.setup, native);
     let mut reason = InstallerReason::Unknown;
-    for (n, attempt) in run.flavor.attempts(run.wizard_allowed).iter().enumerate() {
+    for (n, attempt) in attempts.iter().enumerate() {
         let log = logs.path().join(log_name(n));
         let log_arg = windows_path(&log, native);
         let args = run
@@ -1189,7 +1199,10 @@ mod tests {
             assert!(argvs.is_empty(), "TV mode never starts it");
             assert!(matches!(
                 result,
-                Err(LibraryError::InstallerSilentFailed { .. })
+                Err(LibraryError::InstallerSilentFailed {
+                    reason: InstallerReason::NoSilentMode,
+                    kept: true,
+                })
             ));
         }
     }

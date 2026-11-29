@@ -188,6 +188,10 @@ pub struct JobFailure {
     /// ([`crate::stores::offline::InstallerReason::words`]): set for
     /// [`FailureCode::InstallerSilentFailed`], blank for the others.
     pub reason: String,
+    /// The same reason as a code (`"disk_full"`, `"no_silent_mode"`, …),
+    /// so the UI can tell reasons apart without matching their words: set
+    /// for [`FailureCode::InstallerSilentFailed`], `None` for the others.
+    pub reason_code: Option<crate::stores::offline::InstallerReason>,
 }
 
 impl JobFailure {
@@ -200,6 +204,7 @@ impl JobFailure {
             base_gog_id: String::new(),
             kept: false,
             reason: String::new(),
+            reason_code: None,
         };
         match error {
             LibraryError::InstallerUnrecognised { .. } => {
@@ -221,6 +226,7 @@ impl JobFailure {
             LibraryError::InstallerSilentFailed { reason, kept } => Some(JobFailure {
                 kept: *kept,
                 reason: reason.words().to_string(),
+                reason_code: Some(*reason),
                 ..failure(FailureCode::InstallerSilentFailed)
             }),
             _ => None,
@@ -286,6 +292,14 @@ pub trait StoreJobRunner: Send + Sync {
     /// "Verified · 2 files repaired"). `""` keeps the row's detail as is.
     fn detail(&self) -> String {
         String::new()
+    }
+
+    /// The installer files a failed [`Self::finalize`] kept, asked when it
+    /// failed with [`LibraryError::InstallerSilentFailed`] `{ kept: true }`:
+    /// the service remembers them for Downloads' Delete installer
+    /// ([`super::InstallService::delete_installer`]). Empty for none.
+    fn kept_installer(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
     }
 }
 
@@ -1853,7 +1867,8 @@ mod tests {
                 "base_title": "Pale Summit",
                 "base_gog_id": "42",
                 "kept": false,
-                "reason": ""
+                "reason": "",
+                "reason_code": null
             })
         );
 
@@ -1895,6 +1910,7 @@ mod tests {
                 base_gog_id: String::new(),
                 kept: true,
                 reason: "there isn't enough disk space".into(),
+                reason_code: Some(crate::stores::offline::InstallerReason::DiskFull),
             })
         );
         let json = serde_json::to_string(&JobFailure::from_error(&silent)).unwrap();
@@ -1902,6 +1918,7 @@ mod tests {
             json.contains(r#""code":"installer_silent_failed""#),
             "{json}"
         );
+        assert!(json.contains(r#""reason_code":"disk_full""#), "{json}");
         assert_eq!(
             JobFailure::from_error(&LibraryError::InstallerRefused("no".into())),
             None

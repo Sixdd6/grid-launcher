@@ -12,8 +12,11 @@ use std::path::Path;
 /// the reason is near the end.
 pub const LOG_READ_MAX: u64 = 4 * 1024 * 1024;
 
-/// Why a silent install failed, in GRID's own words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Why a silent install failed, in GRID's own words. Serialized (snake
+/// case) as the queue failure's `reason_code`, so the UI knows a reason
+/// without matching its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InstallerReason {
     /// The disk ran out of space.
     DiskFull,
@@ -27,6 +30,10 @@ pub enum InstallerReason {
     Cancelled,
     /// Nothing in the log says why.
     Unknown,
+    /// The setup program has no silent mode GRID knows (neither NSIS, Inno
+    /// nor an MSI), so it runs only in its own window, which may not open
+    /// (TV mode). No run was made.
+    NoSilentMode,
 }
 
 impl InstallerReason {
@@ -39,6 +46,7 @@ impl InstallerReason {
             InstallerReason::Damaged => "the installer's files are missing or damaged",
             InstallerReason::Cancelled => "the installer cancelled itself",
             InstallerReason::Unknown => "the installer stopped without saying why",
+            InstallerReason::NoSilentMode => "its setup program has no silent mode",
         }
     }
 }
@@ -228,12 +236,25 @@ mod tests {
             InstallerReason::Unknown.words(),
             "the installer stopped without saying why"
         );
+        assert_eq!(
+            InstallerReason::NoSilentMode.words(),
+            "its setup program has no silent mode"
+        );
+        assert_eq!(
+            serde_json::to_string(&InstallerReason::NoSilentMode).unwrap(),
+            r#""no_silent_mode""#
+        );
+        assert_eq!(
+            serde_json::to_string(&InstallerReason::DiskFull).unwrap(),
+            r#""disk_full""#
+        );
         for r in [
             InstallerReason::DiskFull,
             InstallerReason::FileInUse,
             InstallerReason::Damaged,
             InstallerReason::Cancelled,
             InstallerReason::Unknown,
+            InstallerReason::NoSilentMode,
         ] {
             assert!(!r.words().to_lowercase().contains("desktop"));
         }
