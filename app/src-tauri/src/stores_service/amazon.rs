@@ -616,6 +616,8 @@ impl AmazonStore {
             outcome: "cancelled".to_string(),
             username: String::new(),
             error: String::new(),
+            code: String::new(),
+            via: String::new(),
         }));
     }
 
@@ -634,6 +636,8 @@ impl AmazonStore {
             outcome: "failed".to_string(),
             username: String::new(),
             error: why.to_string(),
+            code: String::new(),
+            via: String::new(),
         }));
         self.changed();
     }
@@ -671,6 +675,8 @@ impl AmazonStore {
                     outcome: "connected".to_string(),
                     username: account.username.clone(),
                     error: String::new(),
+                    code: String::new(),
+                    via: String::new(),
                 }));
                 self.changed();
                 self.refresh_owned(true).await;
@@ -1417,6 +1423,7 @@ fn assemble_status(
         in_rail,
         last_error: state.last_error.clone(),
         steam: None,
+        itch: None,
     }
 }
 
@@ -1504,6 +1511,7 @@ fn assemble_games(
                 last_sync: 0,
                 install_dir: row.native_game_dir.clone(),
                 compat_tool: row.native_compat_tool.clone(),
+                itch: None,
             }
         })
         .collect();
@@ -1540,6 +1548,7 @@ fn assemble_games(
                 last_sync: 0,
                 install_dir: String::new(),
                 compat_tool: String::new(),
+                itch: None,
             }
         })
         .collect();
@@ -1583,6 +1592,9 @@ pub fn install_options_ipc(
             upload_id: None,
             label: None,
             note: None,
+            file_name: None,
+            version: None,
+            setup: None,
         }],
         languages: Vec::new(),
         default_language: String::new(),

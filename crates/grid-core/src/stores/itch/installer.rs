@@ -111,6 +111,26 @@ pub fn detect_setup(install_dir: &Path, upload: &Upload) -> Option<SetupFile> {
     }
 }
 
+/// Whether an upload looks like a setup program before it is downloaded,
+/// for the install dialog's "setup program" line. A best guess from
+/// itch.io's metadata only: a `.msi`, or a `.exe` whose file name or
+/// display name says "setup" or "install" (the words [`detect_setup`]
+/// reads). It misses a setup program with a plain name (an NSIS or Inno
+/// `Frog.exe`, which only its bytes give away) and one inside an archive;
+/// [`detect_setup`] decides after the download.
+pub fn looks_like_setup(upload: &Upload) -> bool {
+    let file = upload.filename.trim().to_lowercase();
+    if file.ends_with(".msi") {
+        return true;
+    }
+    if !file.ends_with(".exe") {
+        return false;
+    }
+    [file, upload.display_name.to_lowercase()]
+        .iter()
+        .any(|name| SETUP_WORDS.iter().any(|word| name.contains(word)))
+}
+
 /// The folder a setup program installs the game into.
 pub fn game_dir(install_dir: &Path) -> PathBuf {
     install_dir.join(GAME_SUBDIR)
@@ -253,6 +273,24 @@ mod tests {
         named.display_name = "Windows installer".into();
         let dir = folder(&[("frog.exe", b"MZ")]);
         assert!(detect_setup(dir.path(), &named).is_some());
+    }
+
+    #[test]
+    fn an_upload_looks_like_a_setup_by_its_names() {
+        assert!(looks_like_setup(&upload("Frog.msi")));
+        assert!(looks_like_setup(&upload("TinMoonDiner-Setup-0.9.exe")));
+        assert!(looks_like_setup(&upload("FrogInstaller.EXE")));
+        let mut named = upload("frog.exe");
+        named.display_name = "Windows installer".into();
+        assert!(looks_like_setup(&named));
+        // A plain exe, an archive (even a "setup" one) and a Linux build aren't.
+        assert!(!looks_like_setup(&upload("Frog.exe")));
+        assert!(!looks_like_setup(&upload("frog-setup.zip")));
+        let mut zip = upload("frog-win.zip");
+        zip.display_name = "Installer".into();
+        assert!(!looks_like_setup(&zip));
+        assert!(!looks_like_setup(&upload("frog-linux.tar.gz")));
+        assert!(!looks_like_setup(&upload("")));
     }
 
     #[test]

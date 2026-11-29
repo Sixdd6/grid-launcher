@@ -520,8 +520,8 @@ impl AmazonConfig {
 
 /// itch.io (`[stores.itch]`). Never a credential: butler keeps the itch
 /// login in its own `butler.db` under `<data_dir>/stores/butler/`; GRID
-/// keeps only the profile id (the itch user id) and the username, neither a
-/// secret.
+/// keeps only the profile id (the itch user id), the username and the way
+/// the user signed in, none of them a secret.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItchConfig {
     /// The user connected itch.io (butler's saved login decides whether it
@@ -534,6 +534,10 @@ pub struct ItchConfig {
     /// butler's profile id for the saved login (the itch user id).
     #[serde(default)]
     pub profile_id: i64,
+    /// How the saved login was made: `"browser"` (OAuth) or `"api_key"`;
+    /// `""` unknown. Only the way, never the key: not a secret.
+    #[serde(default)]
+    pub signed_in_with: String,
     /// Where itch.io games install; `""` = `<library>/itch.io`.
     #[serde(default)]
     pub install_dir: String,
@@ -1176,6 +1180,7 @@ mod tests {
                     connected: true,
                     username: "frogdev".into(),
                     profile_id: 4242,
+                    signed_in_with: "browser".into(),
                     install_dir: "/games/itch.io".into(),
                 },
                 ..Default::default()

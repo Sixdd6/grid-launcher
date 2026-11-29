@@ -1654,6 +1654,7 @@ fn assemble_status(config: &SteamConfig, view: &View<'_>, rows: &[InstalledGame]
                 Vec::new()
             },
         }),
+        itch: None,
     }
 }
 
@@ -1725,6 +1726,7 @@ fn assemble_games(
         last_sync: 0,
         install_dir: String::new(),
         compat_tool: String::new(),
+        itch: None,
     };
     let installed: Vec<StoreGame> = if view.client.is_some() {
         rows.iter()

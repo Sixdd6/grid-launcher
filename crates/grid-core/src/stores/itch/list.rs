@@ -6,8 +6,11 @@
 //!
 //! - one entry per game id; of several keys for a game, the lowest key id;
 //! - hidden: page `type` `html` or `flash`, a classification other than
-//!   `game` or `tool` (a blank one counts as `game`), and a page with no
-//!   downloadable platform (Windows, Linux and macOS all absent);
+//!   `game` or `tool` (a blank one counts as `game`), a page with no
+//!   downloadable platform (Windows, Linux and macOS all absent), and a
+//!   macOS-only page on a host that isn't macOS;
+//! - the hidden pages are counted once per game id ([`ItchHidden`], the
+//!   card's "Not shown" row); an installed one shows and isn't counted;
 //! - an installed cave always shows, marked installed, even when its game is
 //!   hidden or no key lists it any more (a revoked key), so it can still be
 //!   played or uninstalled;
@@ -15,6 +18,7 @@
 
 use std::collections::BTreeMap;
 
+use super::launch::{Host, TargetPlatform};
 use super::types::{Cave, DownloadKey, Game, Platforms};
 
 /// One itch.io game in GRID's library.
@@ -64,17 +68,56 @@ fn any_platform(platforms: &Platforms) -> bool {
     has(&platforms.windows) || has(&platforms.linux) || has(&platforms.osx)
 }
 
-/// Whether a page belongs in the library when nothing of it is installed.
-pub fn is_listed(game: &Game) -> bool {
-    let kind = game.kind.trim().to_ascii_lowercase();
-    if kind == "html" || kind == "flash" {
-        return false;
+/// Why a page isn't in the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiddenReason {
+    /// A browser game: page type `html` or `flash`, or a page with no
+    /// downloadable platform at all (played on itch.io, if anywhere).
+    Browser,
+    /// Downloads for macOS only, on a host that isn't macOS.
+    MacosOnly,
+    /// A classification other than `game` or `tool` (assets, a soundtrack,
+    /// a comic, …).
+    NotGame,
+}
+
+/// How many owned pages the library hides, by reason; each game id counts
+/// once, however many keys list it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ItchHidden {
+    pub browser: u32,
+    pub macos_only: u32,
+    pub not_game: u32,
+}
+
+impl ItchHidden {
+    fn add(&mut self, reason: HiddenReason) {
+        match reason {
+            HiddenReason::Browser => self.browser += 1,
+            HiddenReason::MacosOnly => self.macos_only += 1,
+            HiddenReason::NotGame => self.not_game += 1,
+        }
     }
+}
+
+/// Why a page stays out of the library on `host` when nothing of it is
+/// installed, `None` when it shows. A page that isn't a game counts as
+/// that first, then as a browser game, then as macOS-only.
+pub fn hidden_reason(game: &Game, host: Host) -> Option<HiddenReason> {
     let class = game.classification.trim().to_ascii_lowercase();
     if !matches!(class.as_str(), "" | "game" | "tool") {
-        return false;
+        return Some(HiddenReason::NotGame);
     }
-    any_platform(&game.platforms)
+    let kind = game.kind.trim().to_ascii_lowercase();
+    if kind == "html" || kind == "flash" || !any_platform(&game.platforms) {
+        return Some(HiddenReason::Browser);
+    }
+    let platforms = &game.platforms;
+    let macos_only = !has(&platforms.windows) && !has(&platforms.linux);
+    if macos_only && host.native_platform() != TargetPlatform::Macos {
+        return Some(HiddenReason::MacosOnly);
+    }
+    None
 }
 
 /// The cover GRID shows: `stillCoverUrl` (set for an animated cover), else
@@ -141,12 +184,19 @@ fn installed_of(cave: &Cave) -> ItchInstalled {
     }
 }
 
-/// GRID's itch library from the owned keys and the caves.
-pub fn library(keys: &[DownloadKey], caves: &[Cave]) -> Vec<ItchGame> {
+/// GRID's itch library and what it hides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItchLibrary {
+    pub games: Vec<ItchGame>,
+    pub hidden: ItchHidden,
+}
+
+/// GRID's itch library on `host` from the owned keys and the caves.
+pub fn library(keys: &[DownloadKey], caves: &[Cave], host: Host) -> ItchLibrary {
     let mut sorted_keys: Vec<&DownloadKey> = keys.iter().collect();
     sorted_keys.sort_by_key(|key| key.id);
     // Every keyed game first, hidden or not: a cave may need it.
-    let mut games: BTreeMap<i64, (ItchGame, bool)> = BTreeMap::new();
+    let mut games: BTreeMap<i64, (ItchGame, Option<HiddenReason>)> = BTreeMap::new();
     for key in sorted_keys {
         let Some(game) = key.game.as_ref() else {
             continue;
@@ -155,9 +205,12 @@ pub fn library(keys: &[DownloadKey], caves: &[Cave]) -> Vec<ItchGame> {
         if game_id <= 0 {
             continue;
         }
-        games
-            .entry(game_id)
-            .or_insert_with(|| (entry(game, game_id, Some(key.id)), is_listed(game)));
+        games.entry(game_id).or_insert_with(|| {
+            (
+                entry(game, game_id, Some(key.id)),
+                hidden_reason(game, host),
+            )
+        });
     }
 
     let mut sorted_caves: Vec<&Cave> = caves.iter().filter(|c| !c.id.is_empty()).collect();
@@ -168,17 +221,20 @@ pub fn library(keys: &[DownloadKey], caves: &[Cave]) -> Vec<ItchGame> {
         };
         let (item, _) = games
             .entry(game.id)
-            .or_insert_with(|| (entry(game, game.id, None), false));
+            .or_insert_with(|| (entry(game, game.id, None), None));
         if item.installed.is_none() {
             item.installed = Some(installed_of(cave));
         }
     }
 
-    let mut list: Vec<ItchGame> = games
-        .into_values()
-        .filter(|(item, listed)| *listed || item.installed.is_some())
-        .map(|(item, _)| item)
-        .collect();
+    let mut hidden = ItchHidden::default();
+    let mut list = Vec::with_capacity(games.len());
+    for (item, reason) in games.into_values() {
+        match reason {
+            Some(reason) if item.installed.is_none() => hidden.add(reason),
+            _ => list.push(item),
+        }
+    }
     list.sort_by(|a, b| {
         a.title
             .to_lowercase()
@@ -188,13 +244,31 @@ pub fn library(keys: &[DownloadKey], caves: &[Cave]) -> Vec<ItchGame> {
                 id(a).cmp(&id(b))
             })
     });
-    list
+    ItchLibrary {
+        games: list,
+        hidden,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stores::itch::launch::{HostArch, HostOs};
     use crate::stores::itch::types::{Build, CaveInstallInfo, Upload, User};
+
+    const LINUX: Host = Host {
+        os: HostOs::Linux,
+        arch: HostArch::Amd64,
+    };
+    const MACOS: Host = Host {
+        os: HostOs::Macos,
+        arch: HostArch::Arm64,
+    };
+
+    /// The listed games on Linux.
+    fn games(keys: &[DownloadKey], caves: &[Cave]) -> Vec<ItchGame> {
+        library(keys, caves, LINUX).games
+    }
 
     fn game(id: i64, title: &str) -> Game {
         Game {
@@ -258,7 +332,7 @@ mod tests {
             display_name: "Dev Studio".into(),
             ..Default::default()
         });
-        let list = library(&[key(7, g)], &[]);
+        let list = games(&[key(7, g)], &[]);
         assert_eq!(
             list,
             vec![ItchGame {
@@ -282,7 +356,7 @@ mod tests {
             username: "solo".into(),
             ..Default::default()
         });
-        let item = &library(&[key(1, plain)], &[])[0];
+        let item = &games(&[key(1, plain)], &[])[0];
         assert_eq!(item.cover, "https://img/p.png");
         assert_eq!(item.developer, "solo");
         assert_eq!(item.title, "itch.io game 1");
@@ -327,9 +401,65 @@ mod tests {
         .enumerate()
         .map(|(i, g)| key(i as i64 + 1, g))
         .collect();
-        let list = library(&keys, &[]);
-        assert_eq!(titles(&list), vec!["Tool", "Unclassified", "Unity"]);
-        assert!(list[2].macos && !list[2].windows);
+        let found = library(&keys, &[], LINUX);
+        assert_eq!(titles(&found.games), vec!["Tool", "Unclassified"]);
+        // Html, Flash, Nowhere and Blank arch are browser games; Assets and
+        // Soundtrack aren't games; Unity is macOS-only.
+        assert_eq!(
+            found.hidden,
+            ItchHidden {
+                browser: 4,
+                macos_only: 1,
+                not_game: 2,
+            }
+        );
+
+        // On a Mac, the macOS-only page shows.
+        let mac = library(&keys, &[], MACOS);
+        assert_eq!(titles(&mac.games), vec!["Tool", "Unclassified", "Unity"]);
+        assert!(mac.games[2].macos && !mac.games[2].windows);
+        assert_eq!(mac.hidden.macos_only, 0);
+    }
+
+    #[test]
+    fn a_hidden_page_counts_once_and_not_when_installed() {
+        let mut html = game(1, "Html");
+        html.kind = "html".into();
+        let mut art = game(2, "Art book");
+        art.classification = "comic".into();
+        // An html page that isn't a game counts as not a game, once.
+        let mut both = game(3, "Both");
+        both.kind = "html".into();
+        both.classification = "assets".into();
+        let mut mac = game(4, "Mac");
+        mac.platforms = Platforms {
+            osx: Some("all".into()),
+            ..Default::default()
+        };
+        let keys = vec![
+            key(1, html.clone()),
+            key(2, html),
+            key(3, art.clone()),
+            key(4, art),
+            key(5, both),
+            key(6, mac.clone()),
+            key(7, mac.clone()),
+        ];
+        let found = library(&keys, &[], LINUX);
+        assert!(found.games.is_empty());
+        assert_eq!(
+            found.hidden,
+            ItchHidden {
+                browser: 1,
+                macos_only: 1,
+                not_game: 2,
+            }
+        );
+        // The installed macOS-only game shows and isn't counted.
+        let found = library(&keys, &[cave("c-4", mac)], LINUX);
+        assert_eq!(titles(&found.games), vec!["Mac"]);
+        assert_eq!(found.hidden.macos_only, 0);
+        assert_eq!(found.hidden.not_game, 2);
     }
 
     #[test]
@@ -345,7 +475,7 @@ mod tests {
                 owner_id: 1,
             },
         ];
-        let list = library(&keys, &[]);
+        let list = games(&keys, &[]);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].download_key_id, Some(12));
     }
@@ -359,7 +489,7 @@ mod tests {
             key(4, game(5, "apple")),
             key(5, game(4, "apple")),
         ];
-        let list = library(&keys, &[]);
+        let list = games(&keys, &[]);
         assert_eq!(
             titles(&list),
             vec!["Apple", "apple", "apple", "banana", "cherry"]
@@ -392,7 +522,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let list = library(&keys, &caves);
+        let list = games(&keys, &caves);
         assert_eq!(
             titles(&list),
             vec!["Assets pack", "Frog", "Revoked", "Toad"]
@@ -426,7 +556,7 @@ mod tests {
             game: Some(game(1, "Frog")),
             ..Default::default()
         };
-        let list = library(&[], &[bare]);
+        let list = games(&[], &[bare]);
         let installed = list[0].installed.as_ref().unwrap();
         assert_eq!((installed.upload_id, installed.build_id), (0, None));
         assert_eq!(installed.install_folder, "");

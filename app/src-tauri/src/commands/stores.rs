@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use super::{ensure_library_idle, err, AppState};
+use crate::stores_service::itch::ItchLoginError;
 use crate::stores_service::{JobCtx, StoreBackend};
 
 /// Emitted with the full `StoreStatus[]` whenever a store's status changes.
@@ -109,6 +110,31 @@ pub struct StoreStatus {
     pub last_error: String,
     /// Steam's part of the card; `None` for every other store.
     pub steam: Option<SteamCard>,
+    /// itch.io's part of the card; `None` for every other store.
+    pub itch: Option<ItchCard>,
+}
+
+/// itch.io's part of [`StoreStatus`]. Never the API key, nor any part of
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCard {
+    /// How the saved login was made: `browser` (OAuth), `api_key`, or `""`
+    /// when GRID doesn't know (signed out, or a login from before GRID
+    /// kept it).
+    pub signed_in_with: String,
+    /// What itch.io lists that the library hides.
+    pub hidden: ItchHiddenCounts,
+}
+
+/// The owned itch.io pages the library hides, by reason, each game once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct ItchHiddenCounts {
+    /// Browser games: HTML5 or Flash pages, and pages with no download.
+    pub browser: u32,
+    /// Games with macOS downloads only.
+    pub macos_only: u32,
+    /// Pages that aren't games (assets, soundtracks, comics, …).
+    pub not_game: u32,
 }
 
 /// Where Steam's Web API key stands. Step 0's status only says `None`;
@@ -214,6 +240,21 @@ pub struct StoreGame {
     pub last_sync: i64,
     pub install_dir: String,
     pub compat_tool: String,
+    /// itch.io's facts about an installed game, flattened into the game
+    /// (`build_file`, `via_installer`); `None` (nothing sent) for every
+    /// other store and for an itch.io game that isn't installed.
+    #[serde(flatten)]
+    pub itch: Option<ItchGameFacts>,
+}
+
+/// An installed itch.io game's build, as Details shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchGameFacts {
+    /// The installed upload's file name (`frog-linux.zip`); `""` for an
+    /// install from before GRID kept it.
+    pub build_file: String,
+    /// The upload was a setup program GRID ran.
+    pub via_installer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -240,6 +281,18 @@ pub struct StoreVersionOption {
     /// itch.io: a line under the name ("Windows build · runs with Proton").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// itch.io: the upload's file name (`frog-linux.zip`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    /// itch.io: the build's own version (`1.2`), left out when itch.io
+    /// names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// itch.io: the upload looks like a setup program (a best guess from
+    /// its names, before the download: grid-core's
+    /// `itch::installer::looks_like_setup`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -363,6 +416,14 @@ pub struct StoreLoginEvent {
     pub outcome: String,
     pub username: String,
     pub error: String,
+    /// What went wrong, for the UI to act on (itch.io only; `""` for every
+    /// other store and outcome): `port_busy`, `denied`, `timed_out`,
+    /// `network`, `butler_failed`, `key_rejected`, `key_network`,
+    /// `cancelled`, `other`.
+    pub code: String,
+    /// Which way in (itch.io only): `browser` or `api_key`; `""` for every
+    /// other store.
+    pub via: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1063,12 +1124,13 @@ fn open_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
 /// task: the outcome is a [`STORE_LOGIN_EVENT`] (`connected`, `failed`,
 /// `cancelled`), and itch.io's status shows `waiting_for_browser` meanwhile.
 /// `Err` when the sign-in can't start (port 41275 busy: the UI offers the
-/// API key). While GRID already waits, the same page opens again.
+/// API key). While GRID already waits, the same page opens again. The error
+/// is `{code, message}` ([`ItchLoginError`]).
 #[tauri::command]
 pub async fn itch_open_login_browser(
     state: State<'_, AppState>,
     app: AppHandle,
-) -> Result<(), String> {
+) -> Result<(), ItchLoginError> {
     let itch = state.stores.itch.clone();
     let open_app = app.clone();
     itch.open_login_browser(
@@ -1088,12 +1150,13 @@ pub async fn itch_cancel_login(state: State<'_, AppState>) -> Result<(), String>
 /// Signs in with a pasted itch.io API key. The key comes over IPC once (the
 /// form's field, as other stores' pasted codes), goes to butler and is never
 /// answered back, logged or saved by GRID; butler keeps it in `butler.db`.
+/// The error is `{code, message}` ([`ItchLoginError`]).
 #[tauri::command]
 pub async fn itch_login_api_key(
     state: State<'_, AppState>,
     app: AppHandle,
     key: String,
-) -> Result<(), String> {
+) -> Result<(), ItchLoginError> {
     let itch = state.stores.itch.clone();
     let result = itch.login_api_key(&key).await;
     drop(key);

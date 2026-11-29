@@ -59,8 +59,9 @@ use grid_core::stores::itch::install::{
     self as itch_install, is_installable, pick_default_upload, upload_platform, ItchInstallRequest,
     ItchJobCtx,
 };
+use grid_core::stores::itch::installer::looks_like_setup;
 use grid_core::stores::itch::launch::{Host, TargetPlatform};
-use grid_core::stores::itch::list::{self, ItchGame};
+use grid_core::stores::itch::list::{self, ItchGame, ItchHidden};
 use grid_core::stores::itch::relink::{self, Relink};
 use grid_core::stores::itch::types::{Game, Profile, Upload};
 use grid_core::stores::itch::update::{self, ItchUpdate};
@@ -69,12 +70,14 @@ use grid_core::stores::paths;
 use grid_core::stores::tools::{self, StoreTool};
 use grid_core::stores::{GameKey, StoreError, StoreKind, SyncMode};
 use secrecy::SecretString;
+use serde::Serialize;
 
 use super::{default_install_dir, BoxFut, JobCtx, StoreBackend, StoreEvent, StoreShared};
 use crate::commands::stores::{
-    OwnedState, StoreCloudState, StoreConnection, StoreGame, StoreGameSettings,
-    StoreInstallOptions, StoreInstallRequest, StoreLibrary, StoreLoginEvent, StoreNotice,
-    StoreSaveConflict, StoreStatus, StoreVersionOption, ToolState, ToolStatus,
+    ItchCard, ItchGameFacts, ItchHiddenCounts, OwnedState, StoreCloudState, StoreConnection,
+    StoreGame, StoreGameSettings, StoreInstallOptions, StoreInstallRequest, StoreLibrary,
+    StoreLoginEvent, StoreNotice, StoreSaveConflict, StoreStatus, StoreVersionOption, ToolState,
+    ToolStatus,
 };
 use crate::store_auth::LoginSpec;
 
@@ -106,6 +109,108 @@ const BUTLER_NETWORK_CODE: i64 = 9000;
 
 /// How long GRID waits for butler's graceful stop when it exits.
 const EXIT_SHUTDOWN_LIMIT: Duration = Duration::from_secs(6);
+
+/// The machine-readable reasons a sign-in failed: [`ItchLoginError::code`]
+/// and the `store-login` event's `code` (the UI words each one itself and
+/// shows `message` for [`login_code::OTHER`]).
+pub mod login_code {
+    /// Another app holds port 41275 (nothing opened).
+    pub const PORT_BUSY: &str = "port_busy";
+    /// The user didn't allow GRID on itch.io.
+    pub const DENIED: &str = "denied";
+    /// The browser didn't come back within the wait.
+    pub const TIMED_OUT: &str = "timed_out";
+    /// itch.io couldn't be reached during a browser sign-in.
+    pub const NETWORK: &str = "network";
+    /// butler couldn't be installed.
+    pub const BUTLER_FAILED: &str = "butler_failed";
+    /// itch.io (or GRID's own check) refused a pasted API key.
+    pub const KEY_REJECTED: &str = "key_rejected";
+    /// itch.io couldn't be reached while checking a pasted API key.
+    pub const KEY_NETWORK: &str = "key_network";
+    /// GRID stopped waiting for the browser (the `cancelled` outcome).
+    pub const CANCELLED: &str = "cancelled";
+    /// Anything else: `message` says what.
+    pub const OTHER: &str = "other";
+}
+
+/// Which way a sign-in went: the `store-login` event's `via`, and what the
+/// config keeps as `signed_in_with`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginVia {
+    Browser,
+    ApiKey,
+}
+
+impl LoginVia {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LoginVia::Browser => "browser",
+            LoginVia::ApiKey => "api_key",
+        }
+    }
+}
+
+/// A refused itch.io sign-in command (`itch_open_login_browser`,
+/// `itch_login_api_key`): the words the user reads and a [`login_code`] the
+/// UI acts on. Never the key, nor any part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchLoginError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ItchLoginError {
+    fn new(code: &'static str, message: impl Into<String>) -> ItchLoginError {
+        ItchLoginError {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn other(message: impl Into<String>) -> ItchLoginError {
+        ItchLoginError::new(login_code::OTHER, message)
+    }
+}
+
+/// The code for a browser sign-in's own error, or a pasted key GRID
+/// refused before butler saw it.
+fn auth_code(error: &ItchAuthError) -> &'static str {
+    match error {
+        ItchAuthError::PortBusy => login_code::PORT_BUSY,
+        ItchAuthError::Denied | ItchAuthError::Refused => login_code::DENIED,
+        ItchAuthError::TimedOut => login_code::TIMED_OUT,
+        ItchAuthError::Cancelled => login_code::CANCELLED,
+        ItchAuthError::EmptyApiKey | ItchAuthError::BadApiKey => login_code::KEY_REJECTED,
+        ItchAuthError::Listen
+        | ItchAuthError::NoRandom
+        | ItchAuthError::StateMismatch
+        | ItchAuthError::BadCallback => login_code::OTHER,
+    }
+}
+
+/// The code for butler's answer to a login: the network, a refused API
+/// key, or anything else.
+fn login_error_code(error: &StoreError, via: LoginVia) -> &'static str {
+    match (error, via) {
+        (StoreError::Network(_), LoginVia::Browser) => login_code::NETWORK,
+        (StoreError::Network(_), LoginVia::ApiKey) => login_code::KEY_NETWORK,
+        (StoreError::Refused(_), LoginVia::ApiKey) => login_code::KEY_REJECTED,
+        _ => login_code::OTHER,
+    }
+}
+
+/// butler's login failure as a [`StoreError`]: its "no Internet
+/// connection" answer is the network (so the UI can say so), everything
+/// else as usual.
+fn login_failure(error: ButlerdError) -> StoreError {
+    match error {
+        ButlerdError::Rpc { code, .. } if code == BUTLER_NETWORK_CODE => {
+            StoreError::Network(STORE_NAME.to_string())
+        }
+        other => other.into(),
+    }
+}
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
@@ -288,6 +393,8 @@ pub enum SavedLogin {
 #[derive(Debug, Clone, Default)]
 pub struct ItchOwned {
     pub games: Vec<ItchGame>,
+    /// What the list hides, by reason (the card's "Not shown" row).
+    pub hidden: ItchHidden,
     pub pages: HashMap<String, Game>,
 }
 
@@ -447,14 +554,18 @@ impl ItchApi for RealItch {
             let client = self.butler.client().await?;
             let profile = client
                 .profile_login_with_oauth_code(&code, &verifier, ITCH_REDIRECT_URI, ITCH_CLIENT_ID)
-                .await?;
+                .await
+                .map_err(login_failure)?;
             Ok(ItchAccount::from_profile(&profile))
         })
     }
     fn login_api_key(&self, key: SecretString) -> BoxFut<'_, Result<ItchAccount, StoreError>> {
         Box::pin(async move {
             let client = self.butler.client().await?;
-            let profile = client.profile_login_with_api_key(&key).await?;
+            let profile = client
+                .profile_login_with_api_key(&key)
+                .await
+                .map_err(login_failure)?;
             Ok(ItchAccount::from_profile(&profile))
         })
     }
@@ -491,8 +602,10 @@ impl ItchApi for RealItch {
                     .entry(game.id.to_string())
                     .or_insert_with(|| game.clone());
             }
+            let library = list::library(&keys.keys, &caves, Host::current());
             Ok(ItchOwned {
-                games: list::library(&keys.keys, &caves),
+                games: library.games,
+                hidden: library.hidden,
                 pages,
             })
         })
@@ -577,6 +690,8 @@ struct ItchState {
     owned: OwnedState,
     owned_error: String,
     games: Vec<ItchGame>,
+    /// What the owned list hides, by reason.
+    hidden: ItchHidden,
     /// The itch pages by game id, for `Install.Queue`.
     pages: HashMap<String, Game>,
     refreshed_at: i64,
@@ -602,6 +717,7 @@ impl Default for ItchState {
             owned: OwnedState::Idle,
             owned_error: String::new(),
             games: Vec::new(),
+            hidden: ItchHidden::default(),
             pages: HashMap::new(),
             refreshed_at: 0,
             last_error: String::new(),
@@ -879,27 +995,31 @@ impl ItchStore {
         self: &Arc<Self>,
         open: Opener,
         after: AfterConnect,
-    ) -> Result<(), String> {
+    ) -> Result<(), ItchLoginError> {
         let phase = self.state.lock().unwrap().login;
         match phase {
-            LoginPhase::Completing => {
-                return Err(format!("GRID is finishing the sign-in to {STORE_NAME}."))
-            }
+            LoginPhase::Completing => return Err(finishing_sign_in()),
             LoginPhase::WaitingForBrowser => {
                 let url = self.login_url.lock().unwrap().clone();
                 if let Some(url) = url {
-                    return open(&url).map_err(|e| browser_failed(&e));
+                    return open(&url).map_err(|e| ItchLoginError::other(browser_failed(&e)));
                 }
             }
             LoginPhase::Idle => {}
         }
         let wait = match self.api.bind_callback().await {
             Ok(wait) => wait,
-            Err(error) => return Err(self.refuse_sign_in(&error.to_string())),
+            Err(error) => {
+                let refused = ItchLoginError::new(auth_code(&error), error.to_string());
+                return Err(self.refuse_sign_in(refused));
+            }
         };
         let login = match self.api.begin_login() {
             Ok(login) => login,
-            Err(error) => return Err(self.refuse_sign_in(&error.to_string())),
+            Err(error) => {
+                let refused = ItchLoginError::new(auth_code(&error), error.to_string());
+                return Err(self.refuse_sign_in(refused));
+            }
         };
         let tool = if self.api.tool_installed() {
             None
@@ -910,7 +1030,7 @@ impl ItchStore {
             }))
         };
         if let Err(e) = open(&login.url) {
-            return Err(self.refuse_sign_in(&browser_failed(&e)));
+            return Err(self.refuse_sign_in(ItchLoginError::other(browser_failed(&e))));
         }
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         *self.cancel.lock().unwrap() = Some(stop);
@@ -931,11 +1051,13 @@ impl ItchStore {
 
     /// A sign-in that never started: the error stays on the card (the UI
     /// offers the API key), the connection is as it was.
-    fn refuse_sign_in(&self, message: &str) -> String {
-        self.state.lock().unwrap().last_error =
-            format!("Couldn\u{2019}t sign in to {STORE_NAME}: {message}");
+    fn refuse_sign_in(&self, refused: ItchLoginError) -> ItchLoginError {
+        self.state.lock().unwrap().last_error = format!(
+            "Couldn\u{2019}t sign in to {STORE_NAME}: {}",
+            refused.message
+        );
         self.changed();
-        message.to_string()
+        refused
     }
 
     async fn finish_browser_login(
@@ -961,18 +1083,19 @@ impl ItchStore {
             Ok(code) => code,
             Err(ItchAuthError::Cancelled) => {
                 self.state.lock().unwrap().login = LoginPhase::Idle;
-                self.emit(StoreEvent::Login(StoreLoginEvent {
-                    source: SOURCE.to_string(),
-                    outcome: "cancelled".to_string(),
-                    username: String::new(),
-                    error: String::new(),
-                }));
+                self.emit(StoreEvent::Login(login_event(
+                    "cancelled",
+                    String::new(),
+                    LoginVia::Browser,
+                    Some(ItchLoginError::new(login_code::CANCELLED, "")),
+                )));
                 self.changed();
                 return;
             }
             Err(error) => {
                 self.state.lock().unwrap().login = LoginPhase::Idle;
-                self.fail_login(&error.to_string());
+                let failed = ItchLoginError::new(auth_code(&error), error.to_string());
+                self.fail_login(&failed, LoginVia::Browser);
                 return;
             }
         };
@@ -983,11 +1106,11 @@ impl ItchStore {
         }
         if let Err(problem) = self.ready_tool().await {
             self.state.lock().unwrap().login = LoginPhase::Idle;
-            self.fail_login(&problem);
+            self.fail_login(&problem, LoginVia::Browser);
             return;
         }
         let result = self.api.login_oauth(code, verifier).await;
-        if self.signed_in(result).is_ok() {
+        if self.signed_in(result, LoginVia::Browser).is_ok() {
             self.relink_caves().await;
             self.refresh_owned(true).await;
             after(self.clone());
@@ -1008,20 +1131,24 @@ impl ItchStore {
     /// (`normalize_api_key`), goes to `Profile.LoginWithAPIKey`; butler
     /// installs first when it is missing. A browser sign-in in progress
     /// stops. `Ok` once connected (a `store-login` `connected` event too;
-    /// the owned list loads on a task), `Err` with the reason.
-    pub async fn login_api_key(self: &Arc<Self>, pasted: &str) -> Result<(), String> {
-        let key = auth::normalize_api_key(pasted).map_err(|e| e.to_string())?;
+    /// the owned list loads on a task), `Err` with the reason and its code.
+    /// A key itch.io refused (or that couldn't be checked) also emits a
+    /// `store-login` `failed` with `via: "api_key"`, so it never reads as
+    /// the browser's sign-in failing.
+    pub async fn login_api_key(self: &Arc<Self>, pasted: &str) -> Result<(), ItchLoginError> {
+        let key = auth::normalize_api_key(pasted)
+            .map_err(|e| ItchLoginError::new(auth_code(&e), e.to_string()))?;
         if self.state.lock().unwrap().login == LoginPhase::Completing {
-            return Err(format!("GRID is finishing the sign-in to {STORE_NAME}."));
+            return Err(finishing_sign_in());
         }
         self.cancel_login();
         if let Err(problem) = self.ready_tool().await {
-            return Err(self.refuse_sign_in(&problem));
+            return Err(self.refuse_sign_in(problem));
         }
         self.state.lock().unwrap().login = LoginPhase::Completing;
         self.changed();
         let result = self.api.login_api_key(key).await;
-        self.signed_in(result)?;
+        self.signed_in(result, LoginVia::ApiKey)?;
         // Before the caller's update check, which needs the caves.
         self.relink_caves().await;
         let this = self.clone();
@@ -1030,8 +1157,9 @@ impl ItchStore {
     }
 
     /// butler on disk: installed now when it is missing (the "Installing
-    /// butler…" card). `Err` with the reason when it isn't there.
-    async fn ready_tool(self: &Arc<Self>) -> Result<(), String> {
+    /// butler…" card). `Err` with the reason ([`login_code::BUTLER_FAILED`])
+    /// when it isn't there.
+    async fn ready_tool(self: &Arc<Self>) -> Result<(), ItchLoginError> {
         if !self.api.tool_installed() {
             self.install_tool_then(false, true).await;
         } else {
@@ -1039,16 +1167,21 @@ impl ItchStore {
             self.state.lock().unwrap().tool = phase;
         }
         let tool = self.state.lock().unwrap().tool.clone();
-        match tool {
-            ToolPhase::Installed => Ok(()),
-            ToolPhase::Failed(problem) => Err(problem),
-            _ => Err(StoreError::ToolMissing(TOOL_NAME).to_string()),
-        }
+        let problem = match tool {
+            ToolPhase::Installed => return Ok(()),
+            ToolPhase::Failed(problem) => problem,
+            _ => StoreError::ToolMissing(TOOL_NAME).to_string(),
+        };
+        Err(ItchLoginError::new(login_code::BUTLER_FAILED, problem))
     }
 
-    /// A sign-in's end: connected (the config keeps the profile id and the
-    /// username) or failed. `Err` carries the message.
-    fn signed_in(&self, result: Result<ItchAccount, StoreError>) -> Result<(), String> {
+    /// A sign-in's end: connected (the config keeps the profile id, the
+    /// username and `via`) or failed. `Err` carries the message and code.
+    fn signed_in(
+        &self,
+        result: Result<ItchAccount, StoreError>,
+        via: LoginVia,
+    ) -> Result<(), ItchLoginError> {
         match result {
             Ok(account) => {
                 {
@@ -1065,34 +1198,37 @@ impl ItchStore {
                     itch.connected = true;
                     itch.username = saved.username;
                     itch.profile_id = saved.profile_id;
+                    itch.signed_in_with = via.as_str().to_string();
                 });
-                self.emit(StoreEvent::Login(StoreLoginEvent {
-                    source: SOURCE.to_string(),
-                    outcome: "connected".to_string(),
-                    username: account.username,
-                    error: String::new(),
-                }));
+                self.emit(StoreEvent::Login(login_event(
+                    "connected",
+                    account.username,
+                    via,
+                    None,
+                )));
                 self.changed();
                 Ok(())
             }
             Err(error) => {
                 self.state.lock().unwrap().login = LoginPhase::Idle;
-                let message = error.to_string();
-                self.fail_login(&message);
-                Err(message)
+                let failed = ItchLoginError::new(login_error_code(&error, via), error.to_string());
+                self.fail_login(&failed, via);
+                Err(failed)
             }
         }
     }
 
-    fn fail_login(&self, why: &str) {
-        self.state.lock().unwrap().last_error =
-            format!("Couldn\u{2019}t sign in to {STORE_NAME}: {why}");
-        self.emit(StoreEvent::Login(StoreLoginEvent {
-            source: SOURCE.to_string(),
-            outcome: "failed".to_string(),
-            username: String::new(),
-            error: why.to_string(),
-        }));
+    fn fail_login(&self, failed: &ItchLoginError, via: LoginVia) {
+        self.state.lock().unwrap().last_error = format!(
+            "Couldn\u{2019}t sign in to {STORE_NAME}: {}",
+            failed.message
+        );
+        self.emit(StoreEvent::Login(login_event(
+            "failed",
+            String::new(),
+            via,
+            Some(failed.clone()),
+        )));
         self.changed();
     }
 
@@ -1117,6 +1253,7 @@ impl ItchStore {
             itch.connected = false;
             itch.username.clear();
             itch.profile_id = 0;
+            itch.signed_in_with.clear();
         });
         {
             let mut state = self.state.lock().unwrap();
@@ -1228,6 +1365,7 @@ impl ItchStore {
                 {
                     let mut state = self.state.lock().unwrap();
                     state.games = owned.games;
+                    state.hidden = owned.hidden;
                     state.pages = owned.pages;
                     state.refreshed_at = now();
                     state.owned = OwnedState::Ready;
@@ -1602,6 +1740,32 @@ fn shown_connection(state: &ItchState) -> StoreConnection {
     }
 }
 
+/// A second sign-in while the first one finishes.
+fn finishing_sign_in() -> ItchLoginError {
+    ItchLoginError::other(format!("GRID is finishing the sign-in to {STORE_NAME}."))
+}
+
+/// itch.io's `store-login` event: `outcome`, the username when connected,
+/// the way in, and what went wrong (its words and code) when it didn't.
+fn login_event(
+    outcome: &str,
+    username: String,
+    via: LoginVia,
+    failed: Option<ItchLoginError>,
+) -> StoreLoginEvent {
+    let (code, error) = failed.map_or((String::new(), String::new()), |failed| {
+        (failed.code.to_string(), failed.message)
+    });
+    StoreLoginEvent {
+        source: SOURCE.to_string(),
+        outcome: outcome.to_string(),
+        username,
+        error,
+        code,
+        via: via.as_str().to_string(),
+    }
+}
+
 fn browser_failed(error: &str) -> String {
     format!(
         "GRID couldn\u{2019}t open your web browser ({error}). Sign in with an API key instead."
@@ -1692,6 +1856,17 @@ fn upload_label(upload: &Upload) -> String {
     }
 }
 
+/// An upload's own version: its build's user version (`1.2`), `None` when
+/// itch.io names none (an upload without builds).
+fn upload_version(upload: &Upload) -> Option<String> {
+    upload
+        .build
+        .as_ref()
+        .map(|build| build.user_version.trim())
+        .filter(|version| !version.is_empty())
+        .map(str::to_string)
+}
+
 /// The StorePlatform word for a build GRID runs (`linux` | `windows`; a
 /// macOS build reads `macos`).
 fn platform_word(platform: TargetPlatform) -> String {
@@ -1725,6 +1900,9 @@ pub fn upload_options(uploads: &Uploads, host: Host) -> Vec<StoreVersionOption> 
                 upload_id: Some(upload.id.to_string()),
                 label: Some(upload_label(upload)),
                 note: platform.needs_proton(host).then(|| PROTON_NOTE.to_string()),
+                file_name: Some(upload.filename.trim().to_string()).filter(|f| !f.is_empty()),
+                version: upload_version(upload),
+                setup: Some(looks_like_setup(upload)),
             };
             let rank = if recommended { 0 } else { tier + 1 };
             Some((rank, upload.demo, std::cmp::Reverse(upload.id), option))
@@ -2175,6 +2353,27 @@ fn assemble_status(
         in_rail,
         last_error: state.last_error.clone(),
         steam: None,
+        itch: Some(itch_card(state, config)),
+    }
+}
+
+/// The card's "Signed in with" and "Not shown" facts: the way in while
+/// signed in (connected or expired), the hidden counts from the last owned
+/// list (zero before one loads, and after Disconnect).
+fn itch_card(state: &ItchState, config: &ItchConfig) -> ItchCard {
+    let signed_in_with = match config.signed_in_with.as_str() {
+        _ if state.connection == StoreConnection::NotConnected => "",
+        via @ ("browser" | "api_key") => via,
+        _ => "",
+    };
+    let hidden = &state.hidden;
+    ItchCard {
+        signed_in_with: signed_in_with.to_string(),
+        hidden: ItchHiddenCounts {
+            browser: hidden.browser,
+            macos_only: hidden.macos_only,
+            not_game: hidden.not_game,
+        },
     }
 }
 
@@ -2265,6 +2464,10 @@ fn assemble_games(
                 last_sync: 0,
                 install_dir: row.native_game_dir.clone(),
                 compat_tool: row.native_compat_tool.clone(),
+                itch: Some(ItchGameFacts {
+                    build_file: meta.build_file.clone(),
+                    via_installer: meta.via_installer,
+                }),
             }
         })
         .collect();
@@ -2301,6 +2504,7 @@ fn assemble_games(
                 last_sync: 0,
                 install_dir: String::new(),
                 compat_tool: String::new(),
+                itch: None,
             }
         })
         .collect();
@@ -2496,6 +2700,7 @@ mod tests {
     fn err_of(text: &str) -> StoreError {
         match text {
             "expired" => StoreError::LoginExpired,
+            "network" => StoreError::Network("itch.io".to_string()),
             other => StoreError::Refused(other.to_string()),
         }
     }
@@ -2716,6 +2921,11 @@ mod tests {
                 owned_game("2", "Kettle"),
                 mac,
             ],
+            hidden: ItchHidden {
+                browser: 2,
+                macos_only: 1,
+                not_game: 1,
+            },
             pages: HashMap::new(),
         }
     }
@@ -2754,6 +2964,7 @@ mod tests {
                 c.stores.itch.connected = true;
                 c.stores.itch.username = "frogdev".into();
                 c.stores.itch.profile_id = 4242;
+                c.stores.itch.signed_in_with = "api_key".into();
                 Ok(())
             })
             .unwrap();
@@ -2961,8 +3172,15 @@ mod tests {
             .open_login_browser(h.opener(), no_after())
             .await
             .unwrap_err();
-        assert_eq!(error, ItchAuthError::PortBusy.to_string());
-        assert!(error.contains("API key"), "{error}");
+        assert_eq!(
+            error,
+            ItchLoginError::new(login_code::PORT_BUSY, ItchAuthError::PortBusy.to_string())
+        );
+        assert!(error.message.contains("API key"), "{error:?}");
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["code"],
+            serde_json::json!("port_busy")
+        );
         assert!(h.opened.lock().unwrap().is_empty());
         let card = h.service.status();
         assert_eq!(card.connection, StoreConnection::NotConnected);
@@ -3025,10 +3243,27 @@ mod tests {
         assert!(config.connected);
         assert_eq!(config.username, "frogdev");
         assert_eq!(config.profile_id, 4242);
+        assert_eq!(config.signed_in_with, "browser");
         let logins = h.logins();
         assert_eq!(logins.len(), 1);
         assert_eq!(logins[0].outcome, "connected");
         assert_eq!(logins[0].username, "frogdev");
+        assert_eq!(
+            (logins[0].via.as_str(), logins[0].code.as_str()),
+            ("browser", "")
+        );
+        // The card says how, and what the list hides.
+        assert_eq!(
+            card.itch,
+            Some(ItchCard {
+                signed_in_with: "browser".into(),
+                hidden: ItchHiddenCounts {
+                    browser: 2,
+                    macos_only: 1,
+                    not_game: 1,
+                },
+            })
+        );
         assert!(h
             .notices()
             .contains(&"itch.io: 3 games found \u{b7} 3 to install".to_string()));
@@ -3075,6 +3310,10 @@ mod tests {
         let logins = h.logins();
         assert_eq!(logins.len(), 1);
         assert_eq!(logins[0].outcome, "cancelled");
+        assert_eq!(
+            (logins[0].code.as_str(), logins[0].via.as_str()),
+            ("cancelled", "browser")
+        );
         assert!(h.fake.oauth_verified.lock().unwrap().is_empty());
     }
 
@@ -3115,6 +3354,10 @@ mod tests {
         assert_eq!(logins.len(), 1);
         assert_eq!(logins[0].outcome, "failed");
         assert_eq!(logins[0].error, ItchAuthError::Denied.to_string());
+        assert_eq!(
+            (logins[0].code.as_str(), logins[0].via.as_str()),
+            ("denied", "browser")
+        );
         let card = h.service.status();
         assert_eq!(card.connection, StoreConnection::NotConnected);
         assert_eq!(
@@ -3138,6 +3381,7 @@ mod tests {
         until(|| !h.logins().is_empty()).await;
         assert_eq!(h.logins()[0].outcome, "failed");
         assert_eq!(h.logins()[0].error, "invalid grant");
+        assert_eq!(h.logins()[0].code, "other");
         assert_eq!(h.service.status().connection, StoreConnection::NotConnected);
         assert!(!h.config().connected);
     }
@@ -3171,8 +3415,9 @@ mod tests {
             .open_login_browser(Box::new(|_| Err("no handler".into())), no_after())
             .await
             .unwrap_err();
-        assert!(error.contains("no handler"), "{error}");
-        assert!(error.contains("API key"), "{error}");
+        assert!(error.message.contains("no handler"), "{error:?}");
+        assert!(error.message.contains("API key"), "{error:?}");
+        assert_eq!(error.code, login_code::OTHER);
         assert_eq!(h.service.login_phase(), LoginPhase::Idle);
         assert_eq!(h.service.status().connection, StoreConnection::NotConnected);
     }
@@ -3204,7 +3449,10 @@ mod tests {
         assert_eq!(*h.fake.keys_sent.lock().unwrap(), 1);
         assert_eq!(h.service.status().connection, StoreConnection::Connected);
         assert_eq!(h.config().profile_id, 4242);
+        assert_eq!(h.config().signed_in_with, "api_key");
         assert_eq!(h.logins()[0].outcome, "connected");
+        assert_eq!(h.logins()[0].via, "api_key");
+        assert_eq!(h.service.status().itch.unwrap().signed_in_with, "api_key");
         until(|| h.service.status().owned == OwnedState::Ready).await;
         assert!(!h.config_text().contains(FAKE));
         assert!(!h.everything_shown().contains(FAKE));
@@ -3216,11 +3464,17 @@ mod tests {
         *h.fake.tool.lock().unwrap() = true;
         assert_eq!(
             h.service.login_api_key("   ").await.unwrap_err(),
-            ItchAuthError::EmptyApiKey.to_string()
+            ItchLoginError::new(
+                login_code::KEY_REJECTED,
+                ItchAuthError::EmptyApiKey.to_string()
+            )
         );
         assert_eq!(
             h.service.login_api_key("two words").await.unwrap_err(),
-            ItchAuthError::BadApiKey.to_string()
+            ItchLoginError::new(
+                login_code::KEY_REJECTED,
+                ItchAuthError::BadApiKey.to_string()
+            )
         );
         assert_eq!(*h.fake.keys_sent.lock().unwrap(), 0);
         assert!(h.logins().is_empty());
@@ -3232,7 +3486,21 @@ mod tests {
         *h.fake.tool.lock().unwrap() = true;
         *h.fake.key.lock().unwrap() = Some(Err("invalid key"));
         let error = h.service.login_api_key(FAKE).await.unwrap_err();
-        assert_eq!(error, "invalid key");
+        assert_eq!(
+            error,
+            ItchLoginError::new(login_code::KEY_REJECTED, "invalid key")
+        );
+        // Its store-login says it was the key, not the browser.
+        let logins = h.logins();
+        assert_eq!(logins.len(), 1);
+        assert_eq!(
+            (
+                logins[0].outcome.as_str(),
+                logins[0].via.as_str(),
+                logins[0].code.as_str()
+            ),
+            ("failed", "api_key", "key_rejected")
+        );
         let card = h.service.status();
         assert_eq!(card.connection, StoreConnection::NotConnected);
         assert_eq!(
@@ -3244,11 +3512,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_api_key_itch_couldnt_check_is_the_network() {
+        let h = harness();
+        *h.fake.tool.lock().unwrap() = true;
+        *h.fake.key.lock().unwrap() = Some(Err("network"));
+        let error = h.service.login_api_key(FAKE).await.unwrap_err();
+        assert_eq!(error.code, login_code::KEY_NETWORK);
+        assert_eq!(error.message, "couldn't reach itch.io");
+        assert_eq!(h.logins()[0].code, "key_network");
+    }
+
+    #[test]
+    fn butlers_no_internet_answer_is_the_network() {
+        let offline = login_failure(ButlerdError::Rpc {
+            method: "Profile.LoginWithAPIKey".into(),
+            code: BUTLER_NETWORK_CODE,
+            message: "no internet".into(),
+            api_messages: Vec::new(),
+        });
+        assert!(matches!(offline, StoreError::Network(_)), "{offline:?}");
+        assert_eq!(
+            login_error_code(&offline, LoginVia::Browser),
+            login_code::NETWORK
+        );
+        let refused = login_failure(ButlerdError::Rpc {
+            method: "Profile.LoginWithAPIKey".into(),
+            code: 2000,
+            message: "invalid key".into(),
+            api_messages: Vec::new(),
+        });
+        assert_eq!(
+            login_error_code(&refused, LoginVia::ApiKey),
+            login_code::KEY_REJECTED
+        );
+        assert_eq!(
+            login_error_code(&refused, LoginVia::Browser),
+            login_code::OTHER
+        );
+        assert_eq!(auth_code(&ItchAuthError::TimedOut), login_code::TIMED_OUT);
+        assert_eq!(auth_code(&ItchAuthError::Refused), login_code::DENIED);
+        assert_eq!(auth_code(&ItchAuthError::StateMismatch), login_code::OTHER);
+    }
+
+    #[tokio::test]
     async fn a_failed_butler_install_stops_the_api_key_sign_in() {
         let h = harness();
         *h.fake.tool_result.lock().unwrap() = Some(Err("no network".into()));
         let error = h.service.login_api_key(FAKE).await.unwrap_err();
-        assert!(error.contains("no network"), "{error}");
+        assert!(error.message.contains("no network"), "{error:?}");
+        assert_eq!(error.code, login_code::BUTLER_FAILED);
         assert_eq!(*h.fake.keys_sent.lock().unwrap(), 0);
         assert_eq!(h.service.status().tool.state, ToolState::Failed);
     }
@@ -3263,6 +3575,7 @@ mod tests {
             platform: platform.into(),
             install_dir: format!("/games/itch.io/{id}"),
             version_label: "1.0".into(),
+            build_file: format!("frog-{id}-{platform}.zip"),
             ..Default::default()
         };
         InstalledGame {
@@ -3379,9 +3692,17 @@ mod tests {
             .upsert_store(&installed_row("1", "linux"))
             .unwrap();
         h.service.load();
+        assert_eq!(h.service.status().itch.unwrap().signed_in_with, "api_key");
         h.service.disconnect().unwrap();
         assert_eq!(*h.fake.disconnects.lock().unwrap(), [4242]);
         let card = h.service.status();
+        assert_eq!(
+            card.itch,
+            Some(ItchCard {
+                signed_in_with: String::new(),
+                hidden: ItchHiddenCounts::default(),
+            })
+        );
         assert_eq!(card.connection, StoreConnection::NotConnected);
         assert_eq!(card.username, "");
         assert_eq!(card.tool.state, ToolState::NotInstalled);
@@ -3391,6 +3712,7 @@ mod tests {
         assert!(!config.connected);
         assert_eq!(config.username, "");
         assert_eq!(config.profile_id, 0);
+        assert_eq!(config.signed_in_with, "");
         assert!(h
             .registry()
             .find_store(StoreKind::Itch, "1")
@@ -3536,6 +3858,36 @@ mod tests {
         assert_eq!(options[2].platform, "windows");
         assert_eq!(options[2].note.as_deref(), Some(PROTON_NOTE));
         assert_eq!(PROTON_NOTE, "Windows build \u{b7} runs with Proton");
+        assert_eq!(
+            options[0].file_name.as_deref(),
+            Some("frog-quest-linux.zip")
+        );
+        assert_eq!(options[0].version, None);
+        assert_eq!(options[0].setup, Some(false));
+    }
+
+    #[test]
+    fn upload_options_name_the_file_its_version_and_a_setup_program() {
+        let mut setup = upload(3, "Windows installer", windows());
+        setup.filename = "FrogQuest-Setup-1.2.exe".into();
+        setup.build = Some(Build {
+            id: 77,
+            user_version: " 1.2 ".into(),
+            ..Default::default()
+        });
+        let uploads = Uploads {
+            game: None,
+            uploads: Vec::new(),
+            incompatible_uploads: vec![setup],
+        };
+        let option = upload_options(&uploads, LINUX).remove(0);
+        assert_eq!(option.file_name.as_deref(), Some("FrogQuest-Setup-1.2.exe"));
+        assert_eq!(option.version.as_deref(), Some("1.2"));
+        assert_eq!(option.setup, Some(true));
+        let value = serde_json::to_value(&option).unwrap();
+        assert_eq!(value["file_name"], "FrogQuest-Setup-1.2.exe");
+        assert_eq!(value["version"], "1.2");
+        assert_eq!(value["setup"], true);
     }
 
     #[test]
@@ -3749,6 +4101,20 @@ mod tests {
         assert_eq!(frog.origin.as_deref(), Some("butler"));
         assert_eq!(frog.disk_bytes, 1000);
         assert_eq!(frog.cloud, "none");
+        assert_eq!(
+            frog.itch,
+            Some(ItchGameFacts {
+                build_file: "frog-1-windows.zip".into(),
+                via_installer: false,
+            })
+        );
+        // Flattened into the game; left out for a game that isn't installed.
+        let value = serde_json::to_value(frog).unwrap();
+        assert_eq!(value["build_file"], "frog-1-windows.zip");
+        assert_eq!(value["via_installer"], false);
+        assert!(value.get("itch").is_none());
+        let value = serde_json::to_value(&available[0]).unwrap();
+        assert!(value.get("build_file").is_none() && value.get("via_installer").is_none());
 
         let ids: Vec<&str> = available.iter().map(|g| g.store_id.as_str()).collect();
         assert_eq!(ids, ["2", "3"]);
@@ -3894,6 +4260,9 @@ mod tests {
             upload_id: None,
             label: None,
             note: None,
+            file_name: None,
+            version: None,
+            setup: None,
         };
         assert_eq!(
             serde_json::to_value(&plain).unwrap(),

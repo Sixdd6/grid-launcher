@@ -462,6 +462,12 @@ impl ItchJob {
             download_key_id: self.download_key_id,
             install_dir: install_dir.to_string_lossy().into_owned(),
             version_label: version_label(Some(&self.upload), self.build.as_ref()),
+            // An update whose upload names no file keeps the old name.
+            build_file: Some(self.upload.filename.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .or_else(|| self.old_meta().map(|meta| meta.build_file))
+                .unwrap_or_default(),
             ..Default::default()
         }
     }

@@ -41,6 +41,10 @@ pub struct ItchMeta {
     /// The version the UI shows: the build's user version, else the
     /// upload's name, else the build number.
     pub version_label: String,
+    /// The installed upload's file name (`frog-linux.zip`,
+    /// `Frog-Setup.exe`), for Details' Build fact; `""` for a row written
+    /// before GRID kept it.
+    pub build_file: String,
 }
 
 /// The executable GRID starts for an itch.io game, and its arguments.
@@ -100,6 +104,7 @@ mod tests {
             },
             install_dir: "/games/itch/starlight".into(),
             version_label: "1.0.3".into(),
+            build_file: "Starlight-Setup.exe".into(),
         };
         let json = meta.to_json();
         assert_eq!(ItchMeta::from_json(&json), meta);
@@ -116,6 +121,7 @@ mod tests {
             "launch_target",
             "install_dir",
             "version_label",
+            "build_file",
         ] {
             assert!(value.get(key).is_some(), "{key}");
         }
