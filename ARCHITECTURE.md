@@ -85,7 +85,7 @@ Modules as declared in `src/lib.rs`:
   installed copy), `installed_source` the install folder less its Wine prefix,
   `save_folders` / `resolve_save_folder` GOG's save locations as folder strings
   (`<?INSTALL?>\…` for the install folder), and `plan_detail` the dialog's line;
-  Epic, Amazon and Steam are refused with `local::REASON_STORE`. A store backup is a
+  Epic, Amazon, itch.io and Steam are refused with `local::REASON_STORE`. A store backup is a
   `backup_store_game` row (`BackupItem::Store`, no server needed:
   `InstallService::start_store_backup`, planned by `plan_store_backup` over
   `plan::plan_store`); a restore is a `StoreOp::Restore` job built by
@@ -289,12 +289,16 @@ Modules as declared in `src/lib.rs`:
   after each batch.
 - `retroachievements` — the RetroAchievements login client. Login only.
 - `stores` — external game stores (SPEC "Game stores", `docs/external-stores-plan.md`,
-  `docs/stores-phase1-plan.md`, `docs/stores-phase2-plan.md`, `docs/stores-phase3-plan.md`, `docs/stores-phase4-plan.md`). The shared identity types: `StoreKind` (gog, epic,
-  amazon, steam, with their platform names "GOG", "Epic Games", "Amazon Games", "Steam"),
+  `docs/stores-phase1-plan.md`, `docs/stores-phase2-plan.md`, `docs/stores-phase3-plan.md`, `docs/stores-phase4-plan.md`, `docs/stores-itch-plan.md`). The shared identity types: `StoreKind` (gog, epic,
+  amazon, itch, steam, with their platform names "GOG", "Epic Games", "Amazon Games",
+  "itch.io", "Steam"),
   `GameSource` (the registry `source`) and `GameKey` (`Rom(i64)` or `Store { source,
   store_id }`, string and serde form `romm:123` / `gog:1207664643`). Beside them:
-  `tools` (the pinned heroic-gogdl, legendary and nile releases, their SHA-256 check and
-  the command that starts one), `runner` (the only place a store tool is spawned; its
+  `tools` (the pinned heroic-gogdl, legendary, nile and butler releases, their SHA-256
+  check and the command that starts one; `StoreTool::Butler` is the one asset in
+  `AssetForm::Zip` form, a zip verified and then extracted into the tool folder, butler
+  beside its 7-Zip libraries; the others are `AssetForm::File`; e2e builds swap each tool
+  for `GRID_LAUNCHER_E2E_TOOL_<TOOL>`), `runner` (the only place a store tool is spawned; its
   output is never logged or forwarded; it writes a stdin secret, reads a `LineParser`'s
   progress and legendary's and nile's known lines as `ToolSignal`s, stops a run past its
   `timeout`, and makes the tool's folder owner-only after each run), `progress` (tool
@@ -315,7 +319,11 @@ Modules as declared in `src/lib.rs`:
   for Retry), and the parts every install path shares: `goggame` (`goggame-*.info`), `meta` (a row's
   `store_meta` JSON) and `row` (`gog_row`). `offline` is GOG offline installers (a Linux
   `.sh` read as a zip, a Windows Inno Setup `.exe` run silently or, outside TV mode, with
-  its wizard; a macOS `.pkg` refused) and their Downloads job. Every GOG Wine prefix is
+  its wizard; a macOS `.pkg` refused) and their Downloads job. `offline::exec`'s
+  `InstallerFlavor` decides a Windows setup program's runs: Inno (every GOG installer),
+  NSIS (`/S /D=`), MSI (`msiexec /qn` with the folder properties) and Unknown (its own
+  window only, outside TV mode); `offline::exe::setup_flavor` names it. itch.io reuses
+  them. Every GOG Wine prefix is
   `<install dir>/prefix` (gogdl, offline installers, drive restores), so uninstall
   removes it and a backup leaves it out. `epic` is the Epic Games Store through legendary
   (Phase 2). `EpicService` (`mod.rs`) builds every legendary run (`tool()`: the pinned
@@ -359,7 +367,34 @@ Modules as declared in `src/lib.rs`:
   verify, uninstall; after the row is written, fuel.json's `PostInstall` steps, read by
   `row::read_post_install`, run through `stores::redist` when `redist::steps_due` says
   so, against `AmazonMeta.post_install_ran`) and `launch` (`launch --json
-  --no-wine` gives the five FUEL variables; `launch_error` gives GRID's words). Every parser ignores unknown JSON keys and non-JSON stdout lines. Nothing here may log or forward a store tool's stdout or
+  --no-wine` gives the five FUEL variables; `launch_error` gives GRID's words). `itch` is
+  itch.io through butler, run as butlerd (`docs/stores-itch-plan.md`). `mod.rs` holds the
+  public OAuth values (`ITCH_CLIENT_ID`, the redirect URI on 127.0.0.1:41275,
+  `ITCH_SCOPES`) and `ITCH_FOLDER` (`<library>/itch.io`). `auth` is the sign-in: the PKCE
+  values and the authorize URL, the loopback callback listener (`PortBusy` when 41275 is
+  taken) and the pasted API key's check; the code, the verifier and the key are
+  `SecretString`s, and nothing logs the callback. `butlerd` is the butlerd client: it
+  spawns `butler daemon`, reads only its listen line from stdout (stderr goes to the null
+  device), authenticates with the RPC secret (a `SecretString`), and speaks
+  line-delimited JSON-RPC 2.0 over TCP. It is the one file that exposes the itch secrets,
+  only while a wire line is serialized (`wire_text`), and it never logs a request or a
+  response. `types` is butlerd's payloads, shared with the e2e fake butler. `list` maps
+  owned keys and caves to store entries (claimed games only; HTML5, Flash, non-game pages
+  and pages with no download hidden; an installed cave always shows). `install` is the
+  install, update and uninstall jobs (`Install.Queue` and `Install.Perform`, its
+  `Progress` feeding the Downloads row, `Install.Cancel`, `Uninstall.Perform`), the
+  default upload (`pick_default_upload`), and the finalize: a setup program through
+  `installer`, else a target from `launch`; a fresh install that fails is uninstalled
+  again. `installer` finds a Windows setup program that butler left unchanged
+  (`detect_setup`) and runs it through `offline::exec` with its `InstallerFlavor`, into
+  `<install dir>/game` with the prefix at `<install dir>/game/prefix`. `launch` picks
+  the launch target from `Launch.GetTargets` (pure: native strategy, a flavor and arch
+  that run here, a Windows build through Proton below every Linux one), else GRID's own
+  executable finder. `update` maps `CheckUpdate` to one update per installed game.
+  `meta` (`ItchMeta`, never a secret) and `row` (`itch_row`: a native row, with the
+  compat tool and prefix for a Windows build off Windows) are what every install path
+  writes. butler keeps the itch credential in its own `butler.db` under
+  `<data_dir>/stores/butler/`; GRID holds no itch token. Every parser ignores unknown JSON keys and non-JSON stdout lines. Nothing here may log or forward a store tool's stdout or
   stderr. `redist` is store-neutral: a game's redistributable steps (`RedistStep`, each
   resolved in the game folder or in its own `root`, GOG's shared folder), for Amazon, Epic
   and GOG. A step starts in the game folder, or with `in_exe_folder` in its program's own
@@ -473,7 +508,7 @@ The shell owns *when* things run; grid-core owns *what* they do.
   `begin_login` then `login_spec`; Amazon installs nile and asks it for the per-attempt
   login URL first); an open one is only focused. `StoresService` is the facade the app
   holds: `backend(StoreKind)`, `statuses()` (every store, in the frontend's
-  `STORE_ORDER`: amazon, epic, gog, steam), and the fan-outs (startup, Downloads snapshots, the
+  `STORE_ORDER`: amazon, epic, gog, itch, steam), and the fan-outs (startup, Downloads snapshots, the
   session-finished upload, art). The launch service has one store launch hook slot;
   `install_launch_hook` fills it with `StoreLaunchRouter`, which hands each store row to
   its own backend's `launch_hook()` (Epic and Amazon have one; GOG's rows launch as they
@@ -504,6 +539,23 @@ The shell owns *when* things run; grid-core owns *what* they do.
   guards, nile's glibc floor shown as the tool's error, and the `StoreLaunchHook` that
   adds nile's FUEL environment (not connected or no nile, as after a Disconnect: the row
   launches as it is). No cloud saves (`cloud_state` answers `none`) and no DLC.
+  `itch.rs` is `ItchStore` around grid-core's `stores::itch` (behind the `ItchApi` seam
+  its tests fake). It owns butlerd's lifecycle (`Butler`: one `butler daemon` per app
+  session, started on first need, its database in `<data_dir>/stores/butler/`, GRID as
+  its destiny pid, `Meta.Shutdown` on Disconnect and at exit) and the connection state
+  (not connected, waiting for the browser, completing, connected, expired when butler
+  refuses the saved login). The sign-in runs in the system browser: the
+  `itch_login_api_key` and `itch_open_login_browser` commands (`commands/stores.rs`)
+  call it, the listener is bound before the browser opens, and the generic
+  `store_connect` refuses itch.io (`ITCH_SIGNS_IN_IN_BROWSER`). It also owns the owned
+  list (in memory), `StoreStatus` and `StoreGame`s, the install dialog's uploads
+  (`upload_options`, with `PROTON_NOTE` on a Windows build through Proton), the install
+  and update jobs, the uninstall (without butler, after a Disconnect, it removes the
+  folder and the row itself), Game Settings, and the background `store-notice` cards.
+  Disconnect calls `Profile.Forget`, stops butler and deletes the whole butler folder.
+  No launch hook (an itch row launches as it is), no cloud saves, no DLC and no verify
+  (`NO_VERIFY`). In e2e builds `GRID_LAUNCHER_E2E_ITCH_BASE` points every itch.io
+  address at the mock.
   `steam.rs` is `SteamStore` (Phase 4): no tool (an empty `ToolStatus`), no login window
   (`prepare_login` answers "Steam connects in Settings › Stores."), every install,
   update, repair, DLC and uninstall path refused ("Steam installs, updates and uninstalls
@@ -667,7 +719,9 @@ a cover prefetch and an update recompute without grid-core knowing any of them e
 
 **The `e2e` cargo feature.** `app` builds with an embedded WebDriver server behind the
 `e2e` feature, and redirects forge requests to `GRID_LAUNCHER_E2E_FORGE_BASE` at request
-time. Every other URL stays real. The feature turns on `grid-core/e2e`, where
+time. The store backends read their own e2e bases and tool overrides (see `e2e`, Store
+doubles), and the itch.io sign-in writes the URL it would open to
+`GRID_LAUNCHER_E2E_OPENED_URLS_FILE`. Every other URL stays real. The feature turns on `grid-core/e2e`, where
 `GRID_LAUNCHER_E2E_DRIVE_ROOTS` replaces the removable-drive probe
 (`backup::drives::scan`): every child folder of its roots, dot-folders excepted, is a
 mounted drive, and an optional `.e2e-drive.json` inside it fakes the label, file system,
@@ -916,6 +970,18 @@ mock RomM server. Structure:
   throttling, an offline switch, a request-introspection endpoint).
   `e2e/mock-romm/mock-forge.mjs` — stands in for GitHub and a direct-download provider,
   so catalog scraping runs against genuine markup.
+- Store doubles — `e2e/mock-romm/mock-{gog,epic,amazon,steam,itch}.mjs` stand in for
+  the stores' web pages and APIs, and `e2e/fake-tools/` for their tools (`gogdl.mjs`,
+  `legendary.mjs`, `nile.mjs`, `steam.mjs`, `butler.mjs`). `wdio.conf.ts` hands the app
+  each mock's address (`GRID_LAUNCHER_E2E_<STORE>_BASE`, a dead loopback address when the
+  group runs no mock) and each fake tool (`GRID_LAUNCHER_E2E_TOOL_<TOOL>`). itch.io:
+  `mock-itch.mjs` serves the OAuth authorize page and the covers at
+  `GRID_LAUNCHER_E2E_ITCH_BASE`; `fake-tools/butler.mjs` is a fake butlerd (the listen
+  line, `Meta.Authenticate`, the login with the fake code `FAKE-ITCH-CODE-not-real`, the
+  owned list from `e2e/fixtures-itch/library.json`, installs) run through
+  `GRID_LAUNCHER_E2E_TOOL_BUTLER`; and `GRID_LAUNCHER_E2E_OPENED_URLS_FILE` records the
+  URLs GRID would open in the system browser, one per line, so a spec can follow the
+  authorize URL to the mock.
 - TV mode — a group whose name starts with `tv-` starts the app with `--tv`
   (`E2E_APP_ARGS`; a spec's `// e2e-app-args:` line overrides it). `e2e/helpers/tv.ts`
   drives a controller through the e2e-only `e2e_gamepad_inject` and holds the layout
@@ -972,13 +1038,17 @@ types (`SecretString` / `Credential`). They must never reach a config file, a lo
 any level, an error message, an IPC payload, a test fixture, or console output.
 
 One narrow exception (AGENTS.md "Secrets"): the external store tools legendary (Epic),
-heroic-gogdl (GOG) and nile (Amazon) keep their own token files, and only under
-`<data_dir>/stores/{legendary,gogdl,nile}/` (folder 0700, files 0600, deleted on
-Disconnect). GRID never reads those tokens into its own types, never logs or forwards the
-tools' stdout or stderr, and redacts an Epic exchange code in a launch argv
+heroic-gogdl (GOG), nile (Amazon) and butler (itch.io) keep their own token files, and
+only under `<data_dir>/stores/{legendary,gogdl,nile,butler}/` (folder 0700, files 0600,
+deleted on Disconnect). butler keeps the itch.io credential (OAuth login or API key) in
+its `butler.db`; GRID never stores the OAuth token, and the OAuth code, the PKCE verifier,
+a pasted API key and butlerd's RPC secret are `SecretString`s. GRID never reads those
+tokens into its own types, never logs or forwards the tools' stdout or stderr or
+butlerd's JSON-RPC traffic, and redacts an Epic exchange code in a launch argv
 (`NativeLaunch::redact`). GRID's own secrets, the Steam Web API key included, stay in the
 keyring. The hygiene script refuses a log or print macro in the store code that mentions
-stdout or stderr, and allows only the fake markers `FAKE-STORE-TOKEN-not-real` and
+stdout or stderr (and, in the itch code, one that mentions the wire line, params, a
+payload, a body, a notification or the listen line), and allows only the fake markers `FAKE-STORE-TOKEN-not-real` and
 `FAKE-STEAM-KEY-not-real` in store fixtures. For Steam it also refuses the keyring account
 name outside `secrets.rs`, a key-named field (`steam_api_key`, `web_api_key`,
 `steam_key`) anywhere else, and a format or log macro in the Steam code that names a URL

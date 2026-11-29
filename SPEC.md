@@ -1,7 +1,7 @@
 # Overview
 GRID is a game launcher and manager with one Library for the games you own. Its games come
-from storefronts the user connects, each optional: Amazon Games, Epic Games, GOG, RomM and
-Steam (see "Game stores"). RomM is the user's own game server: GRID browses it, installs
+from storefronts the user connects, each optional: Amazon Games, Epic Games, GOG, itch.io,
+RomM and Steam (see "Game stores"). RomM is the user's own game server: GRID browses it, installs
 its games with an emulator, and syncs their saves, using the server API specified in
 `openapi.json`. Removable Backup drives (see "Game backups") are a further source. GRID
 works with no storefront connected: the Library, Backup drives, Downloads, Settings ›
@@ -150,8 +150,8 @@ There are three main sections to the application with buttons across the top bar
      count. They hold every installed game, RomM and store games alike, in every RomM
      state;
   2. **Backup drives** (below);
-  3. the storefront groups, in name order: **Amazon Games, Epic Games, GOG, RomM,
-     Steam**. Each group shows while its storefront is connected or has installed games
+  3. the storefront groups, in name order: **Amazon Games, Epic Games, GOG, itch.io,
+     RomM, Steam**. Each group shows while its storefront is connected or has installed games
      (the store groups are described under "Game stores"; the RomM group below).
   There is no PLATFORMS section: platform rows live only in the RomM group, and only
   while RomM is connected. Each rail entry has its own empty state. Clicking a card opens
@@ -430,7 +430,7 @@ There are three main sections to the application with buttons across the top bar
   places your games come from. Each one gets a group in the Library. RomM is your own
   game server: GRID browses it, installs its games with an emulator and syncs their
   saves. …". It has one card per storefront in name order: Amazon Games, Epic Games,
-  GOG, **RomM**, Steam (the store cards are described under "Game stores"). **The RomM
+  GOG, itch.io, **RomM**, Steam (the store cards are described under "Game stores"). **The RomM
   card** has the RomM mark, **RomM**, a sub-line and a pill:
 
   | State | Sub-line | Pill |
@@ -739,6 +739,8 @@ buy from.", then two steps:
    mark, name, a sub-line and its action:
    - Amazon Games, Epic Games, GOG: "Sign in on <store>'s own page. GRID never sees your
      password." · **Connect…** opens the store's login window over the welcome;
+   - itch.io: **Connect…** starts the itch.io sign-in in the system browser, as on
+     the itch.io card (see Game stores › itch.io);
    - RomM: "Your own game server. GRID browses it and installs its games with an
      emulator." · **Connect…** opens the RomM sign-in form inline (the same fields and
      errors as the card's dialog; see Settings › Game stores) · **Connect** / Cancel;
@@ -1044,7 +1046,7 @@ work without RomM (see Backups without RomM). Any computer with GRID can then in
 them from that drive, with or without a network or RomM. The design is
 `docs/design/system/components/GameBackups/README.md`.
 
-Epic, Amazon and Steam games (see "Game stores") are not backed up. The Backup dialog
+Epic, Amazon, itch.io and Steam games (see "Game stores") are not backed up. The Backup dialog
 shows them as ineligible with the reason "Store games are not backed up". GOG games are
 backed up: the pack holds the installer files when GRID still finds the installer it
 installed from (restoring runs it again), otherwise the installed copy and its saves.
@@ -1562,10 +1564,11 @@ the player to desktop mode.
   installed games work without RomM, as on the desktop.
 
 # Game stores
-Status: all four stores are built. Phase 1, GOG with offline installers (2026-11-13);
+Status: GOG, Epic, Amazon and Steam are built. Phase 1, GOG with offline installers (2026-11-13);
 Phase 2, Epic Games Store through legendary (2026-11-13); Phase 3, Amazon Games through
 nile (2026-11-14); Phase 4, Steam through the Steam client and the Steam Web API
-(2026-11-14). The login and real-account checks wait for the user's own test
+(2026-11-14). itch.io through butler followed (plan `docs/stores-itch-plan.md`, started
+2026-11-28). The login and real-account checks wait for the user's own test
 (`docs/external-stores-plan.md`, "Waiting for the user's real-account test"). The plan is
 `docs/external-stores-plan.md`, the work plans `docs/stores-phase1-plan.md`,
 `docs/stores-phase2-plan.md`, `docs/stores-phase3-plan.md` and
@@ -1637,11 +1640,12 @@ User decisions (2026-11-13):
   is installed (a copy of the install holds their files, a download of the server's files
   takes those DLC files too and installs them after the game on restore).
 - **GOG backups.** GOG games that did not come from RomM can be backed up (see "Game
-  backups"). Epic, Amazon and Steam games cannot.
+  backups"). Epic, Amazon, itch.io and Steam games cannot.
 
 Identity: a store game is keyed by its store and the store's product id (`gog:1207664643`);
 a RomM game keeps its rom id (`romm:123`). Store rows carry the platform names "GOG",
-"Epic Games", "Amazon Games" and "Steam".
+"Epic Games", "Amazon Games", "itch.io" and "Steam". An itch.io game is keyed by its itch
+game id (`itch:<game id>`).
 
 What store games get:
 
@@ -1649,15 +1653,15 @@ What store games get:
 |---|---|
 | Play activity | Off |
 | RomM cloud saves | Off |
-| Store cloud saves | On, for GOG and Epic (Amazon has none) |
-| Drive backups | GOG on; Epic, Amazon, Steam off ("Store games are not backed up") |
+| Store cloud saves | On, for GOG and Epic (Amazon and itch.io have none) |
+| Drive backups | GOG on; Epic, Amazon, itch.io, Steam off ("Store games are not backed up") |
 | Relink and server update checks | Off |
 | Each store's own update check | On (Steam updates its games itself) |
 | Last played, rail, sort, search | On |
 | Details Overview, Game Settings, uninstall | On (Steam: no Game Settings; Steam uninstalls) |
 
-GOG, Epic and Amazon games launch like native games, from their install folder (with
-Wine/Proton for a Windows build). A Windows GOG game's Wine prefix is `prefix/` in its
+GOG, Epic, Amazon and itch.io games launch like native games, from their install folder
+(with Wine/Proton for a Windows build). A Windows GOG game's Wine prefix is `prefix/` in its
 install folder, however it was installed (gogdl, an offline installer, a backup drive),
 so uninstalling the game removes it and a backup leaves it out. A DLC installer runs in
 its base game's prefix. A Windows GOG game installed through gogdl gets its setup steps
@@ -1787,6 +1791,49 @@ Store screens (2026-11-13, matching the approved design):
   3 minutes. GRID can't stop a Steam game ("Running in Steam"). Steam games have no Game
   Settings, no store cloud saves (Steam Cloud is Steam's), no updates in Library ›
   Updates, and are never backed up to a drive.
+- **itch.io** (plan `docs/stores-itch-plan.md`, 2026-11-28). GRID uses itch's own
+  installer tool, butler (MIT), as a GRID-managed download with a pinned version and
+  SHA-256, the same as the other store tools. There is no build for Windows on ARM.
+  - **Sign-in.** Connect opens itch.io's sign-in page in the system browser (OAuth with
+    PKCE), and GRID waits for the browser ("Waiting for your browser"). itch.io sends the
+    browser back to GRID on `http://127.0.0.1:41275/itch/callback`. There is no login
+    window and no code to paste. When port 41275 is in use, GRID says so before the
+    browser opens: "itch.io sign-in needs port 41275, but another app is using it. Close
+    that app and try again, or sign in with an API key." The fallback is an itch.io API
+    key, pasted into GRID. butler redeems the code or the key and keeps the login in its
+    own `butler.db`, so GRID never holds the itch.io token. itch.io logins don't expire;
+    when butler refuses the saved login at startup, the store shows Sign in again.
+  - **Library.** Only claimed games show: the games the account owns a key for. GRID
+    claims no bundles. HTML5 and Flash games, browser-only pages, pages that are not a
+    game or a tool, and pages with no Windows, Linux or macOS download are hidden. An
+    installed game always shows, even when its page is hidden or its key is gone, so it
+    can still be played or uninstalled.
+  - **Installs.** butler downloads and installs the game into `<library>/itch.io/`. The
+    install dialog lists every upload with a build that runs here. The default upload is
+    first and marked recommended: a native build before a Windows build, a full game
+    before a demo, this computer's architecture before another, then the newest. On Linux
+    a Windows build runs with Proton, and the dialog marks it "Windows build · runs with
+    Proton". When an upload is a Windows setup program, butler only copies it, and GRID
+    runs it into the game's folder: silently for Inno Setup, NSIS and MSI, in the game's
+    Proton prefix on Linux and natively on Windows. A setup program of an unknown type
+    opens its own window in desktop mode. TV mode never opens one, and the install fails
+    with the reason. The setup file is deleted after it installs. A fresh install that
+    fails or is cancelled leaves no row and no files.
+  - **Updates.** butler checks the installed games for updates. An update shows in Library
+    › Updates with the new version (the build's version, else the upload's name), and
+    installs through butler like an install.
+  - **Uninstall.** butler removes the game, then GRID deletes its folder (with its
+    Proton prefix) and its row. After a Disconnect, uninstall still works without butler.
+  - **Launching.** GRID launches itch.io games itself, natively or with Proton for a
+    Windows build on Linux. The launch target comes from butler (the game's `.itch.toml`
+    or butler's own scan), else from GRID's executable finder. Game Settings works as for
+    the other stores.
+  - **Not supported in v1.** Cloud saves, Backups to drive, DLC, and Verify and repair
+    ("GRID can't verify itch.io games' files.").
+  - **Disconnect.** butler forgets the login and stops, and GRID deletes the whole butler
+    folder (`<data_dir>/stores/butler/`, with `butler.db` and butler itself). Installed
+    itch.io games stay, with their rows, and still play. The next Connect installs butler
+    again.
 - **Play on installed cards.** Every "<game> installed" card for a RomM install has Play,
   which launches the game the normal way (TV mode opens Playing). A card that sums several
   installs has none. Store install cards already have Play.

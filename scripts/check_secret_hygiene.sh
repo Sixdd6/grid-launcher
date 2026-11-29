@@ -55,12 +55,17 @@ if [ -n "$suspicious" ]; then
   exit 1
 fi
 
-# External game stores (AGENTS.md "Secrets"): legendary, gogdl and nile print
-# tokens and account details, so their stdout/stderr is never logged or
-# forwarded. In the store code, a log or print macro whose invocation (up to
-# its closing `;`, so multi-line calls count) mentions stdout or stderr fails,
-# and println!/eprintln!/dbg! are refused outright. The app-side store files
-# are checked too once they exist.
+# External game stores (AGENTS.md "Secrets"): legendary, gogdl, nile and
+# butler (itch.io) print tokens and account details, so their stdout/stderr
+# is never logged or forwarded. In the store code, a log or print macro whose
+# invocation (up to its closing `;`, so multi-line calls count) mentions
+# stdout or stderr fails, and println!/eprintln!/dbg! are refused outright.
+# The scan takes every file under crates/grid-core/src/stores (itch's
+# `stores/itch/` included) and app/src-tauri/src/stores_service (itch's
+# `itch.rs` included), plus the app-side store files once they exist.
+# butlerd's JSON-RPC traffic is never logged either: in the itch code a log
+# macro that mentions the wire line, a request's params, a response or
+# notification body, a payload or butler's listen line fails too.
 store_paths=()
 for p in crates/grid-core/src/stores app/src-tauri/src/stores_service \
          app/src-tauri/src/store_auth.rs app/src-tauri/src/commands/stores.rs; do
@@ -84,12 +89,16 @@ if [ "${#store_paths[@]}" -gt 0 ]; then
           if (tolower(text) ~ /std(out|err)/) {
             print FILENAME ":" start ": store tool output in a log macro:" text
           }
+          if (FILENAME ~ /(stores\/itch\/|stores_service\/itch\.rs$)/ &&
+              tolower(text) ~ /(wire|params|payload|body|notification|listen)/) {
+            print FILENAME ":" start ": butlerd JSON-RPC traffic in a log macro:" text
+          }
           inside = 0
         }
       }
     }' || true)
   if [ -n "$store_logs" ]; then
-    echo "Store code must never log or print a store tool's stdout/stderr:" >&2
+    echo "Store code must never log or print a store tool's stdout/stderr or butlerd's traffic:" >&2
     echo "$store_logs" >&2
     exit 1
   fi
