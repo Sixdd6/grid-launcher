@@ -5,7 +5,8 @@
   // "not linked", no Achievements, no Related row. Buttons, lines, chips,
   // tabs and facts come from `gamestores/details.ts`.
   import { untrack } from 'svelte';
-  import { api, type DriveStoreGame, type StoreCloudState, type StoreGame, type StoreSource } from '../../api';
+  import { api, type DriveStoreGame, type StoreCloudState, type StoreGame, type StoreInstallOptions, type StoreSource } from '../../api';
+  import { itchBuildsInfo, itchDefaultBuild } from '../itch';
   import Icon from '../../Icon.svelte';
   import Image from '../../Image.svelte';
   import { downloads } from '../../stores/downloads.svelte';
@@ -133,6 +134,30 @@
     return row?.last_played_at ?? 0;
   });
 
+  // itch.io: a game not installed reads its default build's words ("· 3 builds
+  // to choose from") and file name from the install dialog's build list.
+  let itchOpts = $state<StoreInstallOptions | null>(null);
+  $effect(() => {
+    itchOpts = null;
+    if (!game || game.source !== 'itch' || game.installed || status?.connection !== 'connected') return;
+    const key = game.key;
+    let gone = false;
+    api
+      .storeInstallOptions(key)
+      .then((o) => {
+        if (!gone) itchOpts = o;
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  });
+  let itchBuilds = $derived(itchOpts ? itchBuildsInfo(itchOpts) : null);
+  let itchFile = $derived.by(() => {
+    const d = itchOpts ? itchDefaultBuild(itchOpts) : null;
+    return d ? (d.file_name ?? d.label ?? '') : '';
+  });
+
   let compat = $derived(compatTools.defaultTool || 'GE-Proton10-17');
   let driveCtx = $derived(open.drive ? { name: open.drive.name, game: open.drive.game } : null);
   let buttons = $derived(game ? storeButtons({ game, status, job, playing, confirm, drive: driveCtx }) : []);
@@ -140,13 +165,13 @@
     game
       ? storeLines(
           { game, status, job, playing, confirm, drive: driveCtx },
-          { nowSeconds: now, lastPlayedAt, compat, onDrives, syncing: false },
+          { nowSeconds: now, lastPlayedAt, compat, onDrives, syncing: false, itchBuilds },
         )
       : [],
   );
   let chips = $derived(game ? storeDetailChips(game, playing) : []);
   let managed = $derived(managedBox(job));
-  let facts = $derived(game ? storeFacts(game) : []);
+  let facts = $derived(game ? storeFacts(game, itchFile) : []);
   let dlc = $derived(game ? dlcRows(game, downloads.entries) : []);
   let panel = $derived(game ? cloudPanel(game, cloud, now) : null);
 

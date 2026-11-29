@@ -5,6 +5,7 @@
 // row's `kind`, `status`, `phase` and `failure`. Pure, and free of the
 // downloads formatter so that module can import this one.
 import type { DownloadEntry, DownloadKind, JobFailure, StoreSource } from '../api';
+import { itchEntryLine } from './itch';
 import { isManagedRow, isWaitingForStore, jobPercent } from './jobs';
 import { INSTALLED_BY_STEAM, INSTALLING_IN_STEAM, MANAGED_BY_STEAM, WAITING_FOR_STEAM } from './steam';
 import { isEnabledStore, readableVersions, STORE_ORDER, storeName, storeOfPlatform } from './marks';
@@ -171,6 +172,9 @@ function setupStepsLine(e: DownloadEntry): string {
 export function storeEntryLine(e: DownloadEntry, ctx: LineContext = {}): string {
   if (isManagedRow(e)) return managedLine(e);
   const p = jobPercent(e);
+  // itch.io: a setup-program build runs after its download ("Running the setup program silently").
+  const itch = itchEntryLine(e, p);
+  if (itch !== null) return withWarnings(itch, e.status === 'completed' ? e.error : '');
   const drive = e.drive_label.trim() || e.drive_name.trim() || 'the drive';
   switch (e.status) {
     case 'queued':

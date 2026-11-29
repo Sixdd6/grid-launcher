@@ -79,7 +79,7 @@
         {#each exeChoices as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
       </select>
     </label>
-    <p class="help">{executableHelp(game.source)}</p>
+    <p class="help">{executableHelp(game.source, game)}</p>
     <label class="st-field">
       <span>Launch parameters</span>
       <input class="g-field" data-testid="store-settings-args" placeholder="Optional" bind:value={s.launch_parameters} />

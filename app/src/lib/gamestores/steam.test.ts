@@ -33,7 +33,7 @@ const NOW = 1_800_000_000;
 
 describe('Steam is a store this build shows', () => {
   it('is enabled, last in the rail, with no tool and its client managing everything', () => {
-    expect(ENABLED_STORES).toEqual(['amazon', 'epic', 'gog', 'steam']);
+    expect(ENABLED_STORES).toEqual(['amazon', 'epic', 'gog', 'itch', 'steam']);
     expect(isEnabledStore('steam')).toBe(true);
     expect(managedByClient('steam')).toBe(true);
     expect(managedByClient('gog') || managedByClient('epic') || managedByClient('amazon')).toBe(false);

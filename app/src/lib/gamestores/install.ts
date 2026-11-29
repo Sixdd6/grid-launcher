@@ -5,6 +5,7 @@
 // Windows builds, in one language. Amazon Games has no DLC either. Pure: the dialog keeps the choice; this
 // words it.
 import type { StoreGame, StoreInstallOptions, StoreInstallRequest, StorePlatform, StoreSource } from '../api';
+import { itchChosenBuild, itchDefaultBuild } from './itch';
 import { storeCaps } from './marks';
 import { sizeGb } from './text';
 
@@ -14,12 +15,16 @@ export type InstallChoice = {
   dlcIds: string[];
   installDir: string;
   compatTool: string;
+  /** itch.io: the chosen build's upload id (`''` elsewhere). */
+  uploadId: string;
 };
 
 /** The dialog's first choice: the recommended build (Linux when there is one), the default language, every DLC ticked. */
 export function initialChoice(opts: StoreInstallOptions): InstallChoice {
   const rec = opts.versions.find((v) => v.recommended) ?? opts.versions.find((v) => v.platform === 'linux') ?? opts.versions[0];
+  const build = itchDefaultBuild(opts);
   return {
+    uploadId: build?.upload_id ?? '',
     platform: rec?.platform ?? 'windows',
     language: opts.default_language || opts.languages[0] || '',
     dlcIds: opts.dlc.map((d) => d.id),
@@ -59,8 +64,14 @@ export function versionRows(opts: StoreInstallOptions, compat: string, source: S
 export type InstallSizes = { downloadBytes: number; diskBytes: number };
 
 /** The build's sizes plus the ticked DLC (DLC takes about 1.3× its download on disk). */
+/** The version a choice names: its upload (itch.io), else its platform. */
+export function chosenVersion(opts: StoreInstallOptions, choice: InstallChoice): StoreInstallOptions['versions'][number] | undefined {
+  if (choice.uploadId) return itchChosenBuild(opts, choice.uploadId) ?? undefined;
+  return opts.versions.find((x) => x.platform === choice.platform) ?? opts.versions[0];
+}
+
 export function installSizes(opts: StoreInstallOptions, choice: InstallChoice): InstallSizes {
-  const v = opts.versions.find((x) => x.platform === choice.platform) ?? opts.versions[0];
+  const v = chosenVersion(opts, choice);
   const dlc = opts.dlc.filter((d) => choice.dlcIds.includes(d.id)).reduce((t, d) => t + d.download_bytes, 0);
   return {
     downloadBytes: (v?.download_bytes ?? 0) + dlc,
@@ -94,7 +105,7 @@ export function installDialogView(
   choice: InstallChoice,
 ): InstallDialogView {
   const sizes = installSizes(opts, choice);
-  const base = opts.versions.find((x) => x.platform === choice.platform) ?? opts.versions[0];
+  const base = chosenVersion(opts, choice);
   const volume = opts.volume || '/';
   const tooBig = sizes.diskBytes > opts.free_bytes;
   return {
@@ -121,6 +132,7 @@ export function installRequest(game: StoreGame, choice: InstallChoice): StoreIns
     dlc_ids: [...choice.dlcIds],
     install_dir: choice.installDir,
     compat_tool: choice.platform === 'windows' ? choice.compatTool : '',
+    ...(choice.uploadId ? { upload_id: choice.uploadId } : {}),
   };
 }
 

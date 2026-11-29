@@ -13,6 +13,7 @@
   import StoreMark from '../gamestores/desktop/StoreMark.svelte';
   import { hasCloud, hasInstaller, managedByClient, storeName } from '../gamestores/marks';
   import SteamCard from './SteamCard.svelte';
+  import ItchCard from './ItchCard.svelte';
   import RommCard from './RommCard.svelte';
   import { inStorefrontOrder } from '../romm/order';
   import { disconnectedNotice, storeCloudSwitchNotice, refusedNotice } from '../gamestores/notices';
@@ -86,6 +87,8 @@
       <RommCard {active} />
     {:else if managedByClient(s.source)}
       <SteamCard status={s} {active} />
+    {:else if s.source === 'itch'}
+      <ItchCard status={s} {active} />
     {:else}
     {@const pill = storePill(s)}
     {@const tool = toolLine(s)}

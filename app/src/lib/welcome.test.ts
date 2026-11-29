@@ -18,28 +18,30 @@ const neverConnected = rommStatus({ connection: 'not_connected', server_url: '',
 const off = { connection: 'not_connected' as const, username: '' };
 
 describe('welcomeRows', () => {
-  it('lists the storefronts by name: Amazon, Epic, GOG, RomM, Steam', () => {
-    expect(welcomeRows(neverConnected, []).map((r) => r.id)).toEqual(['amazon', 'epic', 'gog', 'romm', 'steam']);
+  it('lists the storefronts by name: Amazon, Epic, GOG, itch.io, RomM, Steam', () => {
+    expect(welcomeRows(neverConnected, []).map((r) => r.id)).toEqual(['amazon', 'epic', 'gog', 'itch', 'romm', 'steam']);
   });
 
   it('keeps the order whatever order the stores arrive in', () => {
     const stores = [steamStatus(off), gogStatus(off), amazonStatus(off), epicStatus(off)];
-    expect(welcomeRows(neverConnected, stores).map((r) => r.id)).toEqual(['amazon', 'epic', 'gog', 'romm', 'steam']);
+    expect(welcomeRows(neverConnected, stores).map((r) => r.id)).toEqual(['amazon', 'epic', 'gog', 'itch', 'romm', 'steam']);
   });
 
-  it('words each row for a new user: login window, RomM form, Steam form', () => {
+  it('words each row for a new user: login window, itch.io card, RomM form, Steam form', () => {
     const rows = welcomeRows(neverConnected, []);
     expect(rows.map((r) => [r.name, r.kind, r.connected])).toEqual([
       ['Amazon Games', 'login', false],
       ['Epic Games', 'login', false],
       ['GOG', 'login', false],
+      ['itch.io', 'itch', false],
       ['RomM', 'romm', false],
       ['Steam', 'steam', false],
     ]);
     expect(rows[0].sub).toBe('Sign in on Amazon Games’s own page. GRID never sees your password.');
     expect(rows[2].sub).toBe(loginSub('gog'));
-    expect(rows[3].sub).toBe('Your own game server. GRID browses it and installs its games with an emulator.');
-    expect(rows[4].sub).toBe(STEAM_ROW.sub);
+    expect(rows[3].sub).toBe('Sign in on itch.io in your browser, or use an API key.');
+    expect(rows[4].sub).toBe('Your own game server. GRID browses it and installs its games with an emulator.');
+    expect(rows[5].sub).toBe(STEAM_ROW.sub);
   });
 
   it('shows who is signed in on a connected row', () => {

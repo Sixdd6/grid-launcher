@@ -4,7 +4,8 @@
   import { api, type StoreGame, type StoreInstallOptions } from '../../api';
   import { pickFolder } from '../../pickers';
   import { compatTools } from '../../stores/compatTools.svelte';
-  import { COMPAT_HELP, folderHelp, initialChoice, installDialogView, installRequest, optionsForStore, type InstallChoice } from '../install';
+  import { chosenVersion, COMPAT_HELP, folderHelp, initialChoice, installDialogView, installRequest, optionsForStore, type InstallChoice } from '../install';
+  import { ITCH_BUILD_NOTE, itchBuildRows, itchSetupNote } from '../itch';
   import { storeName } from '../marks';
   import { dlcShortTitle, sizeGb } from '../text';
   import StoreCoverSm from './StoreCoverSm.svelte';
@@ -39,6 +40,13 @@
   });
 
   let name = $derived(storeName(game.source));
+  /** itch.io's Build choice (radios, or one box for a single build). */
+  let builds = $derived(game.source === 'itch' && opts ? itchBuildRows(opts) : []);
+  let chosen = $derived(opts && choice ? chosenVersion(opts, choice) : undefined);
+
+  function pickBuild(id: string, platform: InstallChoice['platform']) {
+    if (choice) choice = { ...choice, uploadId: id, platform };
+  }
   let view = $derived(opts && choice ? installDialogView(game, name, opts, choice) : null);
   let compatChoices = $derived.by(() => {
     const names = compatTools.tools.map((t) => t.name);
@@ -80,6 +88,32 @@
   {:else if !view || !choice || !opts}
     <p class="note">Asking {name} for the install options…</p>
   {:else}
+    {#if builds.length > 1}
+      <div class="sub">
+        <h4>Build</h4>
+        <div class="opts" role="radiogroup" aria-label="Build">
+          {#each builds as b (b.id)}
+            <label class="opt" class:on={choice.uploadId === b.id} data-testid={`store-install-build-${b.id}`}>
+              <input type="radio" name="st-build" value={b.id} checked={choice.uploadId === b.id} onchange={() => pickBuild(b.id, b.platform)} />
+              <span class="opt-main"><b>{b.title}</b><span class="note"><code class="build">{b.file}</code>{b.meta}</span></span>
+              {#if b.recommended}<span class="opt-free">Recommended</span>{/if}
+            </label>
+          {/each}
+        </div>
+        <p class="help">{ITCH_BUILD_NOTE}</p>
+      </div>
+    {:else if builds.length === 1}
+      <div class="sub">
+        <h4>Build</h4>
+        <p class="it-one" data-testid="store-install-build-one">
+          <b>{builds[0].title}</b><span class="note"><code class="build">{builds[0].file}</code>{builds[0].meta}</span>
+        </p>
+      </div>
+    {/if}
+    {#if game.source === 'itch' && chosen?.setup}
+      <p class="it-setup" data-testid="store-install-setup-note">{itchSetupNote(choice.compatTool)}</p>
+    {/if}
+
     {#if view.versions.length > 0}
       <div class="sub">
         <h4>Version</h4>
@@ -163,3 +197,35 @@
     </button>
   </div>
 </StoreDialog>
+
+<style>
+  /* Prototype `itch.css`: the single build's box and the setup-program note. */
+  .it-one {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: var(--r-row);
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .it-one b {
+    color: var(--text-h);
+  }
+
+  .it-setup {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--r-control);
+    background: var(--field);
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  code.build {
+    font: 11px ui-monospace, monospace;
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -1,6 +1,8 @@
 // A fake of the store commands and events, with the GameStores prototype's
 // GOG, Epic Games, Amazon Games and Steam data (`stores.js` g1–g8, e1–e6,
-// a1–a3 and s1–s7; placeholder titles only; fake markers, never a real
+// a1–a3 and s1–s7) and the ItchStore prototype's itch.io data (`itch.js`
+// i1–i7, their builds, the hidden entries and the sign-in outcomes;
+// placeholder titles only; fake markers, never a real
 // account, key or token). Used by the vitest
 // suites and, behind the dev-only VITE_FAKE_STORES flag (`devMock.ts`), to
 // click through every state in a browser. It answers
@@ -47,12 +49,46 @@ export const FAKE_STEAM_CLIENT = '/usr/bin/steam';
 export const FAKE_STEAM_NOT_INSTALLED = 'Steam isn’t installed. Install Steam, then try again.';
 
 /** The stores the fake answers for, in the rail's order. */
-export type FakeSource = 'gog' | 'epic' | 'amazon' | 'steam';
-export const FAKE_SOURCES: readonly FakeSource[] = ['amazon', 'epic', 'gog', 'steam'];
+export type FakeSource = 'gog' | 'epic' | 'amazon' | 'steam' | 'itch';
+export const FAKE_SOURCES: readonly FakeSource[] = ['amazon', 'epic', 'gog', 'itch', 'steam'];
 
 function asFakeSource(src: string | undefined | null): FakeSource {
-  return src === 'epic' || src === 'amazon' || src === 'steam' ? src : 'gog';
+  return src === 'epic' || src === 'amazon' || src === 'steam' || src === 'itch' ? src : 'gog';
 }
+
+/** itch.io's account in the fake (the prototype's `sam-plays`). */
+export const FAKE_ITCH_USERNAME = 'sam-plays';
+/** The fake's pasted itch.io key that itch.io "accepts" (a fixture marker, never a real key). */
+export const FAKE_ITCH_KEY = 'FAKE-STORE-TOKEN-not-real';
+
+/** What the next Sign in with itch.io does (the prototype's "Prototype: next sign-in"). */
+export type FakeItchLogin = 'ok' | 'port' | 'denied' | 'timeout' | 'net' | 'toolfail';
+/** What the next pasted key does (the prototype's "Prototype: next key"). */
+export type FakeItchKey = 'ok' | 'bad' | 'net';
+
+/** One itch.io build (an itch.io "upload"). */
+type FakeUpload = { id: string; file: string; label?: string; platform: 'linux' | 'windows'; version: string; gb: number; setup?: boolean; nosilent?: boolean };
+
+/** The prototype's builds per game (`itch.js` `ups`): soundtracks and macOS builds are never listed. */
+export const FAKE_ITCH_UPLOADS: Record<string, FakeUpload[]> = {
+  '48101': [
+    { id: '710101', file: 'moss-lantern-linux.zip', platform: 'linux', version: '1.4.2', gb: 0.42 },
+    { id: '710102', file: 'moss-lantern-win.zip', platform: 'windows', version: '1.4.2', gb: 0.44 },
+  ],
+  '48102': [{ id: '710201', file: 'TinMoonDiner-Setup-0.9.exe', platform: 'windows', version: '0.9', gb: 0.95, setup: true }],
+  '48103': [{ id: '710301', file: 'kiln-and-kettle-linux.tar.gz', platform: 'linux', version: '1.1', gb: 0.23 }],
+  '48104': [
+    { id: '710401', file: 'paper-fox-run-linux.zip', platform: 'linux', version: '1.2', gb: 0.18 },
+    { id: '710402', file: 'paper-fox-run-linux-32bit.zip', label: 'Linux build (32-bit)', platform: 'linux', version: '1.2', gb: 0.17 },
+    { id: '710403', file: 'PaperFoxRun-win64.zip', platform: 'windows', version: '1.2', gb: 0.2 },
+  ],
+  '48105': [{ id: '710501', file: 'Glasswing-Windows.zip', platform: 'windows', version: '2.0.3', gb: 1.6 }],
+  '48106': [{ id: '710601', file: 'SaltmarshRadio_Setup.exe', platform: 'windows', version: '1.3', gb: 0.7, setup: true, nosilent: true }],
+  '48107': [
+    { id: '710701', file: 'hollow-bell-linux.zip', platform: 'linux', version: '3.1', gb: 0.31 },
+    { id: '710702', file: 'HollowBell-Setup.exe', platform: 'windows', version: '3.1', gb: 0.33, setup: true },
+  ],
+};
 
 /** Amazon Games keeps no cloud saves and has no DLC (nile has neither); Steam's cloud is Steam's. */
 function fakeHasCloud(source: FakeSource): boolean {
@@ -150,6 +186,24 @@ const AMAZON_SEEDS: Seed[] = [
  * Radio and Old Brick Road were installed in Steam itself (outside GRID).
  * Steam's API gives no download size, so a game not installed has none.
  */
+/**
+ * The ItchStore prototype's itch.io games (`itch.js` i1–i7): Moss Lantern
+ * (Linux build), Tin Moon Diner (Windows build, installed with its setup
+ * program) and Kiln & Kettle (update 1.1) installed; Paper Fox Run (three
+ * builds), Glasswing (one Windows build), Saltmarsh Radio (a setup program
+ * with no silent mode) and Hollow Bell (a Linux build and a setup program)
+ * to install.
+ */
+const ITCH_SEEDS: Seed[] = [
+  { source: 'itch', id: '48101', title: 'Moss Lantern', hue: 'hsl(95 35% 32%)', installed: true, installed_platform: 'linux', version: '1.4.2', dl: 0.42, disk: 0.61, platforms: ['linux', 'windows'], developer: 'Fernbrook', year: '2023', genres: ['Adventure'], build_file: 'moss-lantern-linux.zip' },
+  { source: 'itch', id: '48102', title: 'Tin Moon Diner', hue: 'hsl(205 45% 34%)', installed: true, installed_platform: 'windows', version: '0.9', dl: 0.95, disk: 1.4, platforms: ['windows'], developer: 'Night Shift', year: '2022', genres: ['Simulation'], build_file: 'TinMoonDiner-Setup-0.9.exe', via_installer: true },
+  { source: 'itch', id: '48103', title: 'Kiln & Kettle', hue: 'hsl(18 50% 36%)', installed: true, installed_platform: 'linux', version: '1.0', update_version: '1.1', dl: 0.23, disk: 0.3, platforms: ['linux'], developer: 'Pottery Club', year: '2024', genres: ['Puzzle'], build_file: 'kiln-and-kettle-linux.tar.gz' },
+  { source: 'itch', id: '48104', title: 'Paper Fox Run', hue: 'hsl(30 70% 40%)', dl: 0.18, disk: 0.26, platforms: ['linux', 'windows'], developer: 'Origami Pals', year: '2021', genres: ['Platformer'] },
+  { source: 'itch', id: '48105', title: 'Glasswing', hue: 'hsl(180 35% 30%)', dl: 1.6, disk: 2.2, platforms: ['windows'], developer: 'Prism Hall', year: '2025', genres: ['Action'] },
+  { source: 'itch', id: '48106', title: 'Saltmarsh Radio', hue: 'hsl(48 40% 34%)', dl: 0.7, disk: 1.1, platforms: ['windows'], developer: 'Tidal FM', year: '2020', genres: ['Narrative'] },
+  { source: 'itch', id: '48107', title: 'Hollow Bell', hue: 'hsl(265 30% 34%)', dl: 0.31, disk: 0.45, platforms: ['linux', 'windows'], developer: 'Belfry', year: '2022', genres: ['Horror'] },
+];
+
 const STEAM_SEEDS: Seed[] = [
   { source: 'steam', id: '9100001', title: 'Moonlit Ferry', hue: 'hsl(235 35% 30%)', installed: true, origin: 'steam', dl: 0, disk: 9.1, platforms: [], developer: 'Tideglass', year: '2024' },
   { source: 'steam', id: '9100002', title: 'Deep Field Radio', hue: 'hsl(170 30% 28%)', installed: true, origin: 'steam_outside', dl: 0, disk: 4.0, platforms: [], developer: 'Static Choir', year: '2022' },
@@ -161,13 +215,13 @@ const STEAM_SEEDS: Seed[] = [
 ];
 
 /** The store tool's name and the origin its installs get (Steam: "steam", its client's). */
-function toolOf(source: FakeSource): 'gogdl' | 'legendary' | 'nile' | 'steam' {
-  return source === 'epic' ? 'legendary' : source === 'amazon' ? 'nile' : source === 'steam' ? 'steam' : 'gogdl';
+function toolOf(source: FakeSource): 'gogdl' | 'legendary' | 'nile' | 'steam' | 'butler' {
+  return source === 'epic' ? 'legendary' : source === 'amazon' ? 'nile' : source === 'steam' ? 'steam' : source === 'itch' ? 'butler' : 'gogdl';
 }
 
 /** The store's name as the UI writes it (kept local: the fake imports no UI module). */
 function nameOf(source: FakeSource): string {
-  return source === 'epic' ? 'Epic Games' : source === 'amazon' ? 'Amazon Games' : source === 'steam' ? 'Steam' : 'GOG';
+  return source === 'epic' ? 'Epic Games' : source === 'amazon' ? 'Amazon Games' : source === 'steam' ? 'Steam' : source === 'itch' ? 'itch.io' : 'GOG';
 }
 
 /** Where Steam keeps a game (the fake's library folder). */
@@ -214,6 +268,7 @@ function game(s: Seed): StoreGame {
     last_sync: s.installed && cloudy ? NOW() - 2 * 3600 : 0,
     install_dir: s.installed ? (source === 'steam' ? steamDir(s.title) : folderOf(source, s.title)) : '',
     compat_tool: s.installed_platform === 'windows' ? 'GE-Proton10-17' : '',
+    ...(source === 'itch' ? { build_file: s.installed ? (s.build_file ?? '') : '', via_installer: s.installed ? (s.via_installer ?? false) : false } : {}),
   };
 }
 
@@ -221,6 +276,7 @@ export function baseStatus(source: FakeSource = 'gog'): StoreStatus {
   if (source === 'epic') return baseEpicStatus();
   if (source === 'amazon') return baseAmazonStatus();
   if (source === 'steam') return baseSteamStatus();
+  if (source === 'itch') return baseItchStatus();
   return {
     source: 'gog',
     connection: 'connected',
@@ -312,6 +368,42 @@ export function baseAmazonStatus(): StoreStatus {
     install_dir: '~/Games/GRID/stores/amazon',
     in_rail: true,
     steam: null,
+    last_error: '',
+  };
+}
+
+/**
+ * The itch.io status (prototype `ST.stores.itch`): signed in as sam-plays in
+ * the browser, butler installed (the pin: 15.32.0, the linux-amd64 zip's
+ * 10734695 bytes, MIT), four entries hidden.
+ */
+export function baseItchStatus(): StoreStatus {
+  return {
+    source: 'itch',
+    connection: 'connected',
+    username: FAKE_ITCH_USERNAME,
+    tool: {
+      name: 'butler',
+      version: '15.32.0',
+      state: 'installed',
+      size_bytes: 10734695,
+      error: '',
+      license: 'MIT',
+      source_url: 'https://github.com/itchio/butler',
+      done: 0,
+      total: 0,
+    },
+    owned: 'ready',
+    owned_error: '',
+    owned_count: 7,
+    installed_count: 3,
+    installed_bytes: 0,
+    refreshed_at: NOW() - 300,
+    cloud_saves: false,
+    install_dir: '~/Games/GRID/stores/itch',
+    in_rail: true,
+    steam: null,
+    itch: { signed_in_with: 'browser', hidden: { browser: 2, macos_only: 1, not_game: 1 } },
     last_error: '',
   };
 }
@@ -458,8 +550,21 @@ export const FAKE_STOPPED_WAITING = 'Not installed · you stopped waiting for St
 export const FAKE_TIMED_OUT = 'Not installed · Steam didn’t start the download in 5 minutes';
 
 export class FakeStores {
-  statuses: Record<FakeSource, StoreStatus> = { gog: baseStatus('gog'), epic: baseEpicStatus(), amazon: baseAmazonStatus(), steam: baseSteamStatus() };
-  games: StoreGame[] = [...SEEDS.map(game), ...EPIC_SEEDS.map(game), ...AMAZON_SEEDS.map(game), ...STEAM_SEEDS.map(game)];
+  statuses: Record<FakeSource, StoreStatus> = { gog: baseStatus('gog'), epic: baseEpicStatus(), amazon: baseAmazonStatus(), steam: baseSteamStatus(), itch: baseItchStatus() };
+  games: StoreGame[] = [...SEEDS.map(game), ...EPIC_SEEDS.map(game), ...AMAZON_SEEDS.map(game), ...STEAM_SEEDS.map(game), ...ITCH_SEEDS.map(game)];
+  /** The next itch.io browser sign-in's and pasted key's outcomes. */
+  nextItchLogin: FakeItchLogin = 'ok';
+  nextItchKey: FakeItchKey = 'ok';
+  /** How long the fake "browser" takes before it answers (ms); `0` waits for `itchFinish()`. */
+  itchBrowserMs = 0;
+  /** How long a pasted key's check takes (ms; tests set 0). */
+  itchKeyDelayMs = 900;
+  /** itch.io's connection before the browser step (it comes back on Cancel or a failure). */
+  private itchBefore: StoreStatus['connection'] | null = null;
+  /** The build each itch.io install row installs. */
+  private itchJobs = new Map<number, FakeUpload>();
+  /** Ticks an itch.io setup window stays open. */
+  private itchWizard = new Map<number, number>();
   /** The next Steam Test's answer, once (the prototype's "next Test result" button); `null` follows the key and SteamID64. */
   nextSteamTest: SteamTestResult | null = null;
   /** How long a Steam Test waits, so "Asking Steam…" shows (ms; tests set 0). */
@@ -616,6 +721,8 @@ export class FakeStores {
       case 'notConnected':
         status.connection = 'not_connected';
         status.username = '';
+        if (status.itch) status.itch = null;
+        if (source === 'itch') this.itchBefore = null;
         status.tool = { ...status.tool, state: 'not_installed' };
         if (status.steam) status.steam = { ...status.steam, steam_id: '', key: 'none' };
         break;
@@ -633,7 +740,7 @@ export class FakeStores {
       case 'update': {
         keep();
         const first = this.gamesOf(source).find((g) => g.installed);
-        const next = source === 'epic' ? '1.13' : source === 'amazon' ? FAKE_AMAZON_UPDATE : '2.2';
+        const next = source === 'epic' ? '1.13' : source === 'amazon' ? FAKE_AMAZON_UPDATE : source === 'itch' ? '1.5' : '2.2';
         if (first) map((g) => (g.key === first.key ? { ...g, update_version: next } : g));
         break;
       }
@@ -742,17 +849,42 @@ export class FakeStores {
         e.total_bytes = total;
         e.downloaded_bytes = Math.min(total, e.downloaded_bytes + Math.round(total * step));
         e.speed_bps = e.kind === 'store_external' ? 0 : 41.2 * MB;
+        if (e.kind === 'store_tool' && e.downloaded_bytes < total) {
+          // The card's tool row follows the download (the backend's `ToolStatus.done`).
+          const st = this.statuses[asFakeSource(e.source_id)];
+          st.tool = { ...st.tool, done: e.downloaded_bytes, total };
+          this.emit('stores-changed', this.allStatuses());
+        }
         if (e.downloaded_bytes >= total) {
-          if (e.kind === 'store_install' || e.kind === 'store_update' || e.kind === 'store_dlc') {
+          if (this.itchJobs.get(e.id)?.setup) {
+            // An itch.io setup program runs silently after its download.
+            e.status = 'installing';
+            e.phase = 'installer_silent';
+            e.install_total_bytes = total;
+            e.install_processed_bytes = 0;
+          } else if (e.kind === 'store_install' || e.kind === 'store_update' || e.kind === 'store_dlc') {
             e.status = 'installing';
             e.phase = 'installing';
             e.install_total_bytes = total;
             e.install_processed_bytes = Math.round(total * 0.85);
           } else this.finish(e);
         }
+      } else if (e.phase === 'installer_wizard') {
+        // The setup window is open until the person finishes it (a few ticks here).
+        const left = (this.itchWizard.get(e.id) ?? 0) - 1;
+        if (left <= 0) {
+          this.itchWizard.delete(e.id);
+          this.finish(e);
+        } else this.itchWizard.set(e.id, left);
       } else {
-        e.install_processed_bytes = Math.min(e.install_total_bytes, e.install_processed_bytes + Math.round(e.install_total_bytes * 0.05));
-        if (e.install_processed_bytes >= e.install_total_bytes) this.finish(e);
+        const up = this.itchJobs.get(e.id);
+        const step = e.phase === 'installer_silent' ? 0.08 : 0.05;
+        e.install_processed_bytes = Math.min(e.install_total_bytes, e.install_processed_bytes + Math.round(e.install_total_bytes * step));
+        if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3) {
+          // No silent mode: its setup window opens (Downloads raises the card).
+          e.phase = 'installer_wizard';
+          this.itchWizard.set(e.id, 10);
+        } else if (e.install_processed_bytes >= e.install_total_bytes) this.finish(e);
       }
     }
     if (!this.entries.some((e) => e.kind !== 'store_tool' && e.kind !== 'store_external' && (e.status === 'downloading' || e.status === 'installing'))) {
@@ -815,6 +947,14 @@ export class FakeStores {
       g.last_sync = fakeHasCloud(src) ? NOW() : 0;
       g.install_dir = folderOf(src, g.title);
       g.compat_tool = g.installed_platform === 'windows' ? 'GE-Proton10-17' : '';
+      const up = this.itchJobs.get(e.id);
+      if (src === 'itch' && up) {
+        g.installed_platform = up.platform;
+        g.version = up.version;
+        g.build_file = up.file;
+        g.via_installer = up.setup === true;
+        this.itchJobs.delete(e.id);
+      }
       this.notice(
         e.kind === 'store_installer' ? `${g.title} installed from its installer` : `${g.title} installed`,
         { action: { kind: 'play', key: g.key } },
@@ -849,6 +989,8 @@ export class FakeStores {
       case 'store_check_updates':
         return null;
       case 'store_connect':
+        // itch.io has no login window (the backend's `ITCH_SIGNS_IN_IN_BROWSER`).
+        if (source === 'itch') throw new Error('itch.io signs in through your web browser, from Settings › Stores.');
         // The login window is the backend's own window; the fake finishes it at once.
         setTimeout(() => {
           const outcome = this.nextLogin;
@@ -869,7 +1011,15 @@ export class FakeStores {
         }, 600);
         return null;
       case 'store_cancel_login':
+        if (source === 'itch') this.itchCancel();
         return null;
+      case 'itch_open_login_browser':
+        return this.itchOpen();
+      case 'itch_cancel_login':
+        this.itchCancel();
+        return null;
+      case 'itch_login_api_key':
+        return this.itchKey(String(args.key ?? ''));
       case 'store_disconnect':
         if (source === 'steam' && status.steam) {
           // GRID forgets the SteamID64 and the key; Steam's games leave the Library.
@@ -879,6 +1029,7 @@ export class FakeStores {
         status.connection = 'not_connected';
         status.username = '';
         status.tool = { ...status.tool, state: 'not_installed' };
+        if (source === 'itch') status.itch = null;
         status.in_rail = source !== 'steam' && this.gamesOf(source).some((x) => x.installed);
         this.changed();
         return null;
@@ -918,7 +1069,17 @@ export class FakeStores {
         const target = this.games.find((x) => x.key === req.key);
         if (!target) throw new Error('No such game');
         target.installed_platform = req.platform;
-        this.queue('store_install', target);
+        const queued = this.queue('store_install', target);
+        if (target.source === 'itch') {
+          // The chosen build (its upload), else the default one.
+          const ups = FAKE_ITCH_UPLOADS[target.store_id] ?? [];
+          const up = ups.find((u) => u.id === req.upload_id) ?? ups.find((u) => u.platform === 'linux') ?? ups[0];
+          if (up) {
+            this.itchJobs.set(queued.id, up);
+            queued.total_bytes = Math.round(up.gb * GB);
+            target.installed_platform = up.platform;
+          }
+        }
         return null;
       }
       case 'store_update':
@@ -1115,6 +1276,106 @@ export class FakeStores {
     }
   }
 
+  /** `itch_open_login_browser`: port 41275 busy refuses at once; else the card waits for the "browser". */
+  private itchOpen(): null {
+    const status = this.statuses.itch;
+    if (this.nextItchLogin === 'port') {
+      const why = 'itch.io sign-in needs port 41275, but another app is using it. Close that app and try again, or sign in with an API key.';
+      status.last_error = `Couldn’t sign in to itch.io: ${why}`;
+      this.changed();
+      throw new Error(why);
+    }
+    if (status.connection === 'waiting_for_browser') return null;
+    this.itchBefore = status.connection;
+    status.connection = 'waiting_for_browser';
+    status.last_error = '';
+    // butler installs meanwhile (designer decision 3).
+    if (status.tool.state !== 'installed') this.installTool('itch');
+    this.changed();
+    if (this.itchBrowserMs > 0) setTimeout(() => this.itchFinish(), this.itchBrowserMs);
+    return null;
+  }
+
+  /** The "browser" answers with `nextItchLogin` (the prototype's "finish in the browser"). */
+  itchFinish(): void {
+    const status = this.statuses.itch;
+    if (status.connection !== 'waiting_for_browser') return;
+    const r = this.nextItchLogin;
+    const before = this.itchBefore ?? 'not_connected';
+    this.itchBefore = null;
+    if (r === 'ok' || r === 'port') {
+      this.itchConnected('browser');
+      return;
+    }
+    status.connection = before;
+    if (r === 'toolfail') {
+      for (const e of this.entries) {
+        if (e.kind === 'store_tool' && e.source_id === 'itch' && (e.status === 'downloading' || e.status === 'installing')) {
+          e.status = 'failed';
+          e.error = 'the download didn’t match its checksum, so GRID deleted it';
+        }
+      }
+      status.tool = { ...status.tool, state: 'failed', error: 'the download didn’t match its checksum' };
+    }
+    const error =
+      r === 'denied'
+        ? 'You cancelled the itch.io sign-in.'
+        : r === 'timeout'
+          ? 'The itch.io sign-in took too long. Try again.'
+          : r === 'net'
+            ? 'couldn’t reach itch.io'
+            : 'the download didn’t match its checksum';
+    status.last_error = `Couldn’t sign in to itch.io: ${error}`;
+    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error });
+    this.changed();
+  }
+
+  /** Connected, by the browser or a key: butler is in, the owned list loads ("itch.io: 7 games found · 4 to install"). */
+  private itchConnected(via: 'browser' | 'api_key'): void {
+    const status = this.statuses.itch;
+    for (const e of this.entries) {
+      if (e.kind === 'store_tool' && e.source_id === 'itch' && (e.status === 'downloading' || e.status === 'installing')) this.finish(e);
+    }
+    const base = baseItchStatus();
+    status.connection = 'connected';
+    status.username = FAKE_ITCH_USERNAME;
+    status.in_rail = true;
+    status.tool = { ...base.tool };
+    status.itch = { signed_in_with: via, hidden: { ...base.itch!.hidden } };
+    status.last_error = '';
+    this.emit('store-login', { source: 'itch', outcome: 'connected', username: FAKE_ITCH_USERNAME, error: '' });
+    this.changed();
+    this.handle('store_refresh', { source: 'itch' });
+  }
+
+  /** `itch_cancel_login`: the card goes back to how it was (`store-login` `cancelled`). */
+  private itchCancel(): void {
+    const status = this.statuses.itch;
+    if (status.connection !== 'waiting_for_browser') return;
+    status.connection = this.itchBefore ?? 'not_connected';
+    this.itchBefore = null;
+    this.emit('store-login', { source: 'itch', outcome: 'cancelled', username: '', error: '' });
+    this.changed();
+  }
+
+  /** `itch_login_api_key`: butler installs first when missing, then itch.io answers with `nextItchKey`. */
+  private async itchKey(key: string): Promise<null> {
+    if (key.trim() === '') throw new Error('Paste your itch.io API key.');
+    const status = this.statuses.itch;
+    this.itchCancel();
+    if (status.tool.state !== 'installed' && status.tool.state !== 'installing') this.installTool('itch');
+    if (this.itchKeyDelayMs > 0) await new Promise((r) => setTimeout(r, this.itchKeyDelayMs));
+    if (this.nextItchKey === 'ok') {
+      this.itchConnected('api_key');
+      return null;
+    }
+    const error = this.nextItchKey === 'net' ? 'couldn’t reach itch.io' : 'invalid key';
+    status.last_error = `Couldn’t sign in to itch.io: ${error}`;
+    this.emit('store-login', { source: 'itch', outcome: 'failed', username: '', error });
+    this.changed();
+    throw new Error(error);
+  }
+
   private installTool(source: FakeSource = 'gog'): void {
     const status = this.statuses[source];
     status.tool = { ...status.tool, state: 'installing', done: 0, total: status.tool.size_bytes };
@@ -1124,6 +1385,33 @@ export class FakeStores {
   }
 
   installOptions(g: StoreGame | null): StoreInstallOptions {
+    if (g?.source === 'itch') {
+      // The builds GRID can run here, the default (the first Linux build, else the first) first (`upload_options`).
+      const ups = FAKE_ITCH_UPLOADS[g.store_id] ?? [];
+      const def = Math.max(0, ups.findIndex((u) => u.platform === 'linux'));
+      const ordered = ups.length > 0 ? [ups[def], ...ups.filter((_, i) => i !== def)] : [];
+      return {
+        versions: ordered.map((u, i) => ({
+          platform: u.platform,
+          recommended: i === 0,
+          download_bytes: Math.round(u.gb * GB),
+          disk_bytes: Math.round(u.gb * 1.45 * GB),
+          upload_id: u.id,
+          label: u.label ?? u.file,
+          file_name: u.file,
+          version: u.version,
+          setup: u.setup === true,
+          ...(u.platform === 'windows' ? { note: 'Windows build · runs with Proton' } : {}),
+        })),
+        languages: [],
+        default_language: '',
+        dlc: [],
+        install_dir: folderOf('itch', g.title),
+        free_bytes: 412 * GB,
+        volume: '/home',
+        compat_tool: 'GE-Proton10-17',
+      };
+    }
     if (g?.source === 'epic' || g?.source === 'amazon') {
       // legendary and nile install the Windows build only, in one language:
       // no Version, no Language; nile has no DLC.

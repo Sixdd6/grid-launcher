@@ -4,7 +4,7 @@
 // `stSettingsHTML`). Pure: which buttons, lines, chips, tabs and facts show.
 import type { DownloadEntry, DriveStoreGame, StoreCloudState, StoreGame, StoreStatus } from '../api';
 import { isManagedRow, isWaitingForStore, jobAct, jobPercent } from './jobs';
-import { canBackup, hasCloud, hasDlc, installedByTool, managedByClient, noBackupReason, shownVersion, storeLauncher, storeName, updateLabel } from './marks';
+import { canBackup, canVerify, hasCloud, hasDlc, installedByTool, managedByClient, noBackupReason, shownVersion, storeLauncher, storeName, updateLabel } from './marks';
 import {
   INSTALL_IN_STEAM,
   installingInSteam,
@@ -23,6 +23,7 @@ import {
   WAITING_NOTE,
 } from './steam';
 import { agoText, changedAt, sizeGb } from './text';
+import { ITCH_SETUP_RAN, itchExecutableHelp, itchRunsLine, type ItchBuildsInfo } from './itch';
 
 export type StoreButtonAct =
   | 'play'
@@ -112,7 +113,8 @@ export function storeButtons(ctx: DetailsContext): StoreButton[] {
   }
   if (game.installed && job === null) {
     // Only the store's tool can verify: an offline install or a drive copy can't be.
-    out.push({ label: 'Verify and repair', act: 'verify', primary: false, disabled: !signedIn || !installedByTool(game) });
+    // No Verify and repair where the tool can't check files (butler: itch.io v1).
+    if (canVerify(game.source)) out.push({ label: 'Verify and repair', act: 'verify', primary: false, disabled: !signedIn || !installedByTool(game) });
     out.push(
       confirm === 'uninstall'
         ? { label: 'Confirm uninstall', act: 'uninstall_confirm', primary: false, destructive: true, confirm: true }
@@ -177,7 +179,7 @@ export type StoreLine = { kind: LineKind; text: string; link?: { label: string; 
 /** `compat` is the game's compatibility tool (or the Settings › Systems default for a game not installed). */
 export function storeLines(
   ctx: DetailsContext,
-  opts: { nowSeconds: number; lastPlayedAt: number; compat: string; onDrives: string[]; syncing: boolean },
+  opts: { nowSeconds: number; lastPlayedAt: number; compat: string; onDrives: string[]; syncing: boolean; itchBuilds?: ItchBuildsInfo | null },
 ): StoreLine[] {
   const { game, status } = ctx;
   const name = storeName(game.source);
@@ -203,7 +205,12 @@ export function storeLines(
       testId: 'store-details-last-played',
     });
   }
-  out.push({ kind: 'meta', text: runsLine(game, opts.compat), testId: 'store-details-runs' });
+  out.push({
+    kind: 'meta',
+    text: game.source === 'itch' ? itchRunsLine(game, opts.itchBuilds ?? null) : runsLine(game, opts.compat),
+    testId: 'store-details-runs',
+  });
+  if (game.installed && game.source === 'itch' && game.via_installer) out.push({ kind: 'meta', text: ITCH_SETUP_RAN, testId: 'store-details-setup-ran' });
   if (game.installed && hasCloud(game.source)) {
     out.push(cloudLine(game, opts.syncing, opts.nowSeconds));
   }
@@ -278,7 +285,8 @@ export function storeDetailChips(game: StoreGame, playing: boolean): StoreDetail
   if (game.installed && game.installed_platform !== null && !managedByClient(game.source)) {
     out.push({
       kind: 'plain',
-      text: game.installed_platform === 'linux' ? 'Linux version' : 'Windows version',
+      // itch.io calls an upload a build (decision 10).
+      text: `${game.installed_platform === 'linux' ? 'Linux' : 'Windows'} ${game.source === 'itch' ? 'build' : 'version'}`,
       testId: 'store-details-chip-platform',
     });
   }
@@ -304,7 +312,7 @@ export type Fact = { term: string; value: string; code?: boolean };
  * Size for a game not installed (Steam's API gives none; never guessed) and
  * no Folder (Steam owns it).
  */
-export function storeFacts(game: StoreGame): Fact[] {
+export function storeFacts(game: StoreGame, itchDefaultFile = ''): Fact[] {
   const name = storeName(game.source);
   const managed = managedByClient(game.source);
   const out: Fact[] = [{ term: 'Store', value: name }];
@@ -320,6 +328,11 @@ export function storeFacts(game: StoreGame): Fact[] {
     });
   }
   if (game.installed && !managed && game.install_dir.trim()) out.push({ term: 'Folder', value: game.install_dir, code: true });
+  // itch.io: the installed build's file name, or for a game not installed the default build's.
+  if (game.source === 'itch') {
+    const file = (game.installed ? (game.build_file ?? '') : itchDefaultFile).trim();
+    if (file !== '') out.push({ term: 'Build', value: file, code: true });
+  }
   return out;
 }
 
@@ -486,7 +499,8 @@ function relativeTo(path: string, dir: string): string {
   return d !== '' && p.startsWith(`${d}/`) ? p.slice(d.length + 1) : path.trim();
 }
 
-export function executableHelp(source: StoreGame['source']): string {
+export function executableHelp(source: StoreGame['source'], game: StoreGame | null = null): string {
+  if (source === 'itch' && game !== null) return itchExecutableHelp(game);
   const name = storeName(source);
   return `Set by ${name}. Picking another one makes it your choice; ${name} updates won’t change it.`;
 }

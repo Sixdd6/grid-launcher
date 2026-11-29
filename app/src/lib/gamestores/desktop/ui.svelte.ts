@@ -14,7 +14,8 @@ import {
   type StoreSource,
 } from '../../api';
 import { toLaunchFailure } from '../../launchError';
-import { gameStores, clearLoginError, onStoreLogin, onStoreNotice, refreshLibrary } from '../../stores/gameStores.svelte';
+import { gameStores, clearLoginError, onStoreLogin, onStoreNotice, refreshLibrary, setLoginError } from '../../stores/gameStores.svelte';
+import { isItchGameRow, itchSignInCard, itchSignInError, itchWizardCard, ITCH_OPENING } from '../itch';
 import { sessions } from '../../stores/sessions.svelte';
 import { navigation } from '../../stores/navigation.svelte';
 import { jumpToRail, selectRail } from '../../library/selection.svelte';
@@ -74,9 +75,11 @@ type UiState = {
   backup: { keys: string[]; title: string; onQueued?: () => void } | null;
   /** Games whose "Sync now" is running. */
   syncing: string[];
+  /** The Settings › Game stores card to scroll to and outline for a moment (itch.io's every other way in). */
+  flash: StoreSource | null;
 };
 
-const ui = $state<UiState>({ details: null, install: null, conflict: null, settings: null, installer: false, backup: null, syncing: [] });
+const ui = $state<UiState>({ details: null, install: null, conflict: null, settings: null, installer: false, backup: null, syncing: [], flash: null });
 
 export const storeUi = {
   get details() {
@@ -99,6 +102,9 @@ export const storeUi = {
   },
   isSyncing(key: string): boolean {
     return ui.syncing.includes(key);
+  },
+  get flash() {
+    return ui.flash;
   },
 };
 
@@ -130,6 +136,10 @@ export function runNoticeAction(action: StoreNoticeAction, source: StoreSource |
       navigation.go('downloads');
       return;
     case 'try_again':
+      // itch.io's error cards start the browser step again (prototype `itStart`).
+      if (src === 'itch') void itchSignInBrowser();
+      else void signIn(src);
+      return;
     case 'sign_in':
       void signIn(src);
       return;
@@ -151,6 +161,8 @@ export function runNoticeAction(action: StoreNoticeAction, source: StoreSource |
       return;
   }
 }
+
+const itchOpeningNotice = (): StoreCard => ({ text: ITCH_OPENING, error: false, action: null });
 
 // ── Opening and closing ────────────────────────────────────────────────
 
@@ -334,10 +346,83 @@ export async function cancelStoreJob(e: DownloadEntry, title: string): Promise<v
   if (await run(`Couldn’t cancel ${title}`, () => api.cancelInstall(e.id))) showCard(cancelledNotice(title));
 }
 
-/** Connect… / Sign in again…: the login window opens; the outcome is a `store-login` event. */
+/**
+ * Connect… / Sign in again…: the login window opens; the outcome is a
+ * `store-login` event. itch.io has no login window: every way in opens
+ * Settings › Game stores at the itch.io card (scrolled into view and
+ * outlined for a moment), where the person picks the browser or an API key
+ * (designer decision 2). Nothing opens the browser from here.
+ */
 export async function signIn(source: StoreSource): Promise<void> {
+  if (source === 'itch') {
+    focusStoreCard(source);
+    return;
+  }
   clearLoginError(source);
   await run('Couldn’t open the sign-in window', () => api.storeConnect(source));
+}
+
+/** Opens Settings › Game stores with `source`'s card outlined (Details and the install dialog close). */
+export function focusStoreCard(source: StoreSource): void {
+  ui.details = null;
+  ui.install = null;
+  ui.settings = null;
+  ui.flash = source;
+  navigation.goSettings('stores');
+}
+
+/** The outline has shown: forget it. */
+export function clearStoreCardFlash(): void {
+  ui.flash = null;
+}
+
+// ── itch.io: the browser sign-in and the API key (the itch.io card) ─────
+
+/** While a pasted key is checked (and a moment after), its failed `store-login` raises no card: the form says why. */
+let itchKeyCheck = false;
+
+/**
+ * Sign in with itch.io: GRID opens itch.io in the browser and the card waits
+ * ("Opening itch.io in your browser…"). Answers `null` when the browser step
+ * started, else the reason it didn't (port 41275 busy: nothing opened).
+ */
+export async function itchSignInBrowser(): Promise<string | null> {
+  clearLoginError('itch');
+  try {
+    await api.itchOpenLoginBrowser();
+    showCard(itchOpeningNotice(), 'itch');
+    return null;
+  } catch (err) {
+    const why = errText(err);
+    setLoginError('itch', why);
+    return why;
+  }
+}
+
+/** Cancel: GRID stops waiting for the browser (`store-login` `cancelled`). */
+export async function itchCancelSignIn(): Promise<void> {
+  try {
+    await api.itchCancelLogin();
+  } catch {
+    // Nothing was waiting.
+  }
+}
+
+/** Connect (the API key form): `null` once connected, else the reason. The key is never kept. */
+export async function itchSignInKey(key: string): Promise<string | null> {
+  clearLoginError('itch');
+  itchKeyCheck = true;
+  try {
+    await api.itchLoginApiKey(key);
+    return null;
+  } catch (err) {
+    return errText(err);
+  } finally {
+    setTimeout(() => {
+      itchKeyCheck = false;
+      clearLoginError('itch');
+    }, 1500);
+  }
 }
 
 export const installTool = (source: StoreSource) => run('Couldn’t install the store tool', () => api.storeInstallTool(source));
@@ -409,6 +494,12 @@ export function installerCards(prev: ReadonlyMap<number, DownloadEntry>, entries
   for (const e of entries) {
     const before = prev.get(e.id);
     if (before === undefined) continue;
+    // An itch.io setup program that couldn't run silently opened its window
+    // (the backend sends no card for it).
+    if (isItchGameRow(e) && e.phase === 'installer_wizard' && before.phase !== 'installer_wizard' && e.status !== 'failed') {
+      out.push(itchWizardCard(e.title));
+      continue;
+    }
     // Store rows' cards come from the backend's `store-notice`; only RomM
     // installs that run a GOG installer are worded here.
     if (e.job !== 'game') continue;
@@ -431,7 +522,12 @@ export function initStoreCards(): () => void {
   const offNotice = onStoreNotice((n: StoreNotice) => showCard(noticeCard(n), n.source));
   const offLogin = onStoreLogin((e, wasExpired) => {
     if (e.outcome === 'connected') showCard(connectedNotice(e.source, e.username, wasExpired), e.source);
-    else if (e.outcome === 'failed') showCard(loginFailedNotice(e.source, e.error), e.source);
+    else if (e.outcome === 'failed' && e.source === 'itch') {
+      // The browser step's errors have their own cards; a pasted key's are on the form.
+      if (itchKeyCheck) return;
+      const card = itchSignInCard(itchSignInError(e.error, gameStores.status('itch')?.tool.state === 'failed'));
+      if (card) showCard(card, 'itch');
+    } else if (e.outcome === 'failed') showCard(loginFailedNotice(e.source, e.error), e.source);
   });
   let prev = new Map<number, DownloadEntry>(downloads.entries.map((e) => [e.id, e]));
   const offSnap = onSnapshot((entries, first) => {

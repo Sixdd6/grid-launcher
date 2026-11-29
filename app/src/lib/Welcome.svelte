@@ -17,6 +17,7 @@
   import StoreMark from './gamestores/desktop/StoreMark.svelte';
   import { initStoreCards, signIn } from './gamestores/desktop/ui.svelte';
   import SteamCard from './settings/SteamCard.svelte';
+  import ItchCard from './settings/ItchCard.svelte';
   import RommMark from './romm/RommMark.svelte';
   import RommSignInForm from './romm/RommSignInForm.svelte';
   import { signedInToast } from './romm/signIn';
@@ -191,7 +192,9 @@
                   <button class="small-btn" data-testid="welcome-romm-edit" onclick={() => openRow('romm')}>{ROMM_EDIT}</button>
                 {/if}
               {:else if !isOpen}
-                {#if row.kind === 'login' && row.id !== 'romm' && row.id !== 'steam'}
+                {#if row.kind === 'itch'}
+                  <button class="small-btn" data-testid="welcome-connect-itch" onclick={() => openRow('itch')}>{STEAM_ROW.action}</button>
+                {:else if row.kind === 'login' && row.id !== 'romm' && row.id !== 'steam'}
                   {@const source = row.id}
                   <button class="small-btn" data-testid={`welcome-connect-${row.id}`} onclick={() => void signIn(source)}>{STORE_CONNECT}</button>
                 {:else if row.kind === 'romm'}
@@ -222,6 +225,14 @@
                 {/if}
                 <div class="actions">
                   <button class="g-btn secondary" data-testid="welcome-steam-close" onclick={() => openRow(null)}>{STEAM_ROW.close}</button>
+                </div>
+              </div>
+            {:else if isOpen && row.kind === 'itch' && !row.connected}
+              {@const itch = gameStores.status('itch')}
+              <div class="body">
+                {#if itch !== null}<ItchCard status={itch} active={isOpen} />{/if}
+                <div class="actions">
+                  <button class="g-btn secondary" data-testid="welcome-itch-close" onclick={() => openRow(null)}>{STEAM_ROW.close}</button>
                 </div>
               </div>
             {/if}
