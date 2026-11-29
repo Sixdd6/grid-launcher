@@ -77,11 +77,11 @@ describe('settings-romm: the RomM card on Settings › Game stores', () => {
     await expect($(testId('settings-nav-stores'))).toHaveText('Game stores');
     await expect($(`${testId('settings-page-stores')} h2`)).toHaveText('Game stores');
     await $(testId('store-card-romm')).waitForDisplayed({ timeout: TRANSITION_TIMEOUT });
-    await browser.waitUntil(async () => (await cardOrder()).length === 5, {
+    await browser.waitUntil(async () => (await cardOrder()).length === 6, {
       timeout: TRANSITION_TIMEOUT,
-      timeoutMsg: 'the five storefront cards never rendered',
+      timeoutMsg: 'the six storefront cards never rendered',
     });
-    expect(await cardOrder()).toEqual(['store-card-amazon', 'store-card-epic', 'store-card-gog', 'store-card-romm', 'store-card-steam']);
+    expect(await cardOrder()).toEqual(['store-card-amazon', 'store-card-epic', 'store-card-gog', 'store-card-itch', 'store-card-romm', 'store-card-steam']);
   });
 
   it('Never connected: "Your own game server", Not connected, Connect RomM… only', async () => {

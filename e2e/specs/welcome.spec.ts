@@ -72,13 +72,15 @@ describe('welcome: the first-run screen', () => {
       timeout: TRANSITION_TIMEOUT,
       timeoutMsg: 'the library folder never started on the suggested folder',
     });
-    expect(await rowOrder()).toEqual(['amazon', 'epic', 'gog', 'romm', 'steam']);
+    expect(await rowOrder()).toEqual(['amazon', 'epic', 'gog', 'itch', 'romm', 'steam']);
     await expect($(testId('welcome-row-sub-gog'))).toHaveText('Sign in on GOG’s own page. GRID never sees your password.');
+    await expect($(testId('welcome-row-sub-itch'))).toHaveText('Sign in on itch.io in your browser, or use an API key.');
     await expect($(testId('welcome-row-sub-romm'))).toHaveText(
       'Your own game server. GRID browses it and installs its games with an emulator.',
     );
     await expect($(testId('welcome-row-sub-steam'))).toHaveText('Installed Steam games show as soon as Steam is set up here.');
     await expect($(testId('welcome-connect-amazon'))).toHaveText('Connect…');
+    await expect($(testId('welcome-connect-itch'))).toHaveText('Set up…');
     await expect($(testId('welcome-connect-romm'))).toHaveText('Connect…');
     await expect($(testId('welcome-connect-steam'))).toHaveText('Set up…');
     // Nothing connected: Skip for now is the way on; Continue waits.

@@ -243,7 +243,7 @@ describe('epic-library', () => {
     await openStoresSettings();
     await expect($(testId('settings-stores-pane'))).toHaveText(
       expect.stringContaining(
-        'GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. Steam games install and start through the Steam client.',
+        'GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. itch.io games install with butler, itch.io’s own open-source tool, which keeps its login the same way. Steam games install and start through the Steam client.',
       ),
     );
     await expect($(testId('store-card-pill-epic'))).toHaveText(expect.stringContaining('Connected'));

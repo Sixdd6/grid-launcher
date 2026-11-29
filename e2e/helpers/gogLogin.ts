@@ -107,11 +107,22 @@ export async function openLogin(): Promise<void> {
   await browser.switchToWindow(LOGIN_WINDOW);
 }
 
-/** Waits for the mock's login form inside the login window. */
+/**
+ * Waits for the mock's login form inside the login window. The window opens
+ * on about:blank and then navigates to the login page; a script sent across
+ * that navigation can fail or stay bound to the blank document, so each poll
+ * switches to the window again and treats a failed script as "not yet".
+ */
 export async function waitLoginForm(): Promise<void> {
-  await browser.switchToWindow(LOGIN_WINDOW);
   await browser.waitUntil(
-    async () => (await browser.execute(() => Boolean(document.querySelector('#username')))) as boolean,
+    async () => {
+      try {
+        await browser.switchToWindow(LOGIN_WINDOW);
+        return (await browser.execute(() => Boolean(document.querySelector('#username')))) as boolean;
+      } catch {
+        return false;
+      }
+    },
     { timeout: LOGIN_TIMEOUT, timeoutMsg: 'the mock login page never loaded' },
   );
 }

@@ -132,7 +132,11 @@ describe('amazon-library', () => {
     await waitForDownloadLine(/^Installed · .+ · Couldn't run oalinst\.exe: choose a compatibility tool/, INSTALL_TIMEOUT);
     await waitForToast('Kettle Drum installed', { timeout: INSTALL_TIMEOUT });
     await openAmazon('installed');
-    expect(await amazonTitles()).toContain('Kettle Drum');
+    // The toast can land before the Installed list refreshes: wait for it.
+    await browser.waitUntil(async () => (await amazonTitles()).includes('Kettle Drum'), {
+      timeout: TRANSITION_TIMEOUT,
+      timeoutMsg: 'Amazon Games › Installed never listed Kettle Drum',
+    });
   });
 
   it('Retry on the setup-step warning runs only the setup steps: no nile call, then “Setup steps done”', async () => {
@@ -273,7 +277,7 @@ describe('amazon-library', () => {
     await openStoresSettings();
     await expect($(testId('settings-stores-pane'))).toHaveText(
       expect.stringContaining(
-        'GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. Steam games install and start through the Steam client.',
+        'GRID installs GOG, Epic and Amazon games with the open-source tools Heroic Games Launcher uses; their logins stay in those tools’ files in GRID’s data folder. itch.io games install with butler, itch.io’s own open-source tool, which keeps its login the same way. Steam games install and start through the Steam client.',
       ),
     );
     await expect($(testId('store-card-pill-amazon'))).toHaveText(expect.stringContaining('Connected'));

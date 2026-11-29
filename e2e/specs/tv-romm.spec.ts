@@ -60,12 +60,12 @@ describe('tv-romm: RomM as a storefront in TV mode', () => {
     expect(await $(testId('tv-welcome-next')).getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('step 2: five rows in name order, Skip for now, B back to step 1', async () => {
+  it('step 2: six rows in name order, Skip for now, B back to step 1', async () => {
     await moveTo('w-next', 'ArrowDown');
     await key('Enter');
     await $(testId('tv-welcome-stores')).waitForDisplayed({ timeout: TRANSITION_TIMEOUT, timeoutMsg: 'Next never showed step 2' });
     await screenshot('welcome-2');
-    expect(await rowKeys('#wel-stores')).toEqual(['w-amazon', 'w-epic', 'w-gog', 'w-romm', 'w-steam']);
+    expect(await rowKeys('#wel-stores')).toEqual(['w-amazon', 'w-epic', 'w-gog', 'w-itch', 'w-romm', 'w-steam']);
     expect(await text('tv-welcome-row-romm-pill')).toBe('Not connected');
     expect(await text('tv-welcome-go')).toBe('Skip for now');
     expect(await hints()).toContain('B Back');
@@ -165,7 +165,7 @@ describe('tv-romm: RomM as a storefront in TV mode', () => {
     await screenshot('platform');
   });
 
-  it('Settings › Game stores: RomM between GOG and Steam, its page, Disconnect…', async () => {
+  it('Settings › Game stores: RomM between itch.io and Steam, its page, Disconnect…', async () => {
     await press('right_bumper');
     await press('right_bumper');
     await waitTab('settings');
@@ -173,7 +173,7 @@ describe('tv-romm: RomM as a storefront in TV mode', () => {
     expect(rail).toEqual(['Appearance', 'Backup drives', 'Cloud saves', 'Game stores', 'Library', 'RetroAchievements', 'Systems', 'TV mode', 'Updates']);
     await moveTo('r-stores', 'ArrowDown');
     await waitText('tv-pane-title', 'Game stores');
-    expect(await rowKeys('[data-testid="tv-pane"]')).toEqual(['sto-amazon', 'sto-epic', 'sto-gog', 'sto-romm', 'sto-steam']);
+    expect(await rowKeys('[data-testid="tv-pane"]')).toEqual(['sto-amazon', 'sto-epic', 'sto-gog', 'sto-itch', 'sto-romm', 'sto-steam']);
     await waitText('tv-stores-row-romm-pill', 'Connected');
     await screenshot('game-stores');
     expect(await text('tv-stores-row-romm-sub')).toBe(`Signed in as ${FIXTURE_USERNAME} · ${host()}`);
