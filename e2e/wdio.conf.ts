@@ -120,6 +120,15 @@ const appEnv: Record<string, string> = {
   ...(process.env.E2E_STEAM_ROOT ? { GRID_LAUNCHER_E2E_STEAM_ROOT: process.env.E2E_STEAM_ROOT } : {}),
   ...(process.env.E2E_FAKE_STEAM ? { GRID_LAUNCHER_E2E_STEAM_EXE: process.env.E2E_FAKE_STEAM } : {}),
   ...(process.env.E2E_STEAM_ARGV_FILE ? { E2E_STEAM_ARGV_FILE: process.env.E2E_STEAM_ARGV_FILE } : {}),
+  // The same for itch.io: GRID_LAUNCHER_E2E_ITCH_BASE is the OAuth
+  // authorize page's and the covers' origin (mock-romm/mock-itch.mjs): the
+  // mock itch for the itch groups (e2e.sh group_needs_itch), else the dead
+  // loopback address. GRID_LAUNCHER_E2E_TOOL_BUTLER is the fake butler
+  // (fake-tools/butler.mjs, run directly as `butler daemon …`; it reads the
+  // base above for the cover URLs and E2E_BUTLER_ARGV_FILE for its argv log).
+  GRID_LAUNCHER_E2E_ITCH_BASE: process.env.E2E_ITCH_URL ?? 'http://127.0.0.1:9',
+  ...(process.env.E2E_FAKE_BUTLER ? { GRID_LAUNCHER_E2E_TOOL_BUTLER: process.env.E2E_FAKE_BUTLER } : {}),
+  ...(process.env.E2E_BUTLER_ARGV_FILE ? { E2E_BUTLER_ARGV_FILE: process.env.E2E_BUTLER_ARGV_FILE } : {}),
   // GRID_LAUNCHER_E2E_FIRMWARE_KNOWN replaces the bundled firmware-known.json
   // (grid-core firmware/known.rs, e2e feature only) with a test table of fake
   // files: e2e.sh sets E2E_FIRMWARE_KNOWN for the systems-local groups.

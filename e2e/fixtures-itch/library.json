@@ -1,0 +1,206 @@
+{
+  "_comment": "The fake butler's itch.io account (fake-tools/butler.mjs). Made-up titles. {BASE} becomes GRID_LAUNCHER_E2E_ITCH_BASE (the mock itch, mock-romm/mock-itch.mjs, which serves /covers/<game id>.png). Keys whose names start with e2e are the fake's own and never go on the wire. Hidden by GRID: Pocket Orbit (type html) and Quiet Tides (classification soundtrack). Key 61007 is a second key for Moss Courier.",
+  "user": {
+    "id": 9100001,
+    "username": "grid-tester",
+    "displayName": "Grid Tester",
+    "url": "https://grid-tester.itch.io",
+    "coverUrl": "{BASE}/covers/user-9100001.png"
+  },
+  "games": [
+    {
+      "id": 71001,
+      "url": "https://fake-studio.itch.io/lantern-drift",
+      "title": "Lantern Drift",
+      "shortText": "Float a paper lantern across a sleeping city.",
+      "type": "default",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71001.png",
+      "stillCoverUrl": "",
+      "platforms": { "windows": "all", "linux": "amd64" }
+    },
+    {
+      "id": 71002,
+      "url": "https://fake-studio.itch.io/moss-courier",
+      "title": "Moss Courier",
+      "shortText": "Deliver letters through an overgrown valley.",
+      "type": "default",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71002.png",
+      "stillCoverUrl": "",
+      "platforms": { "windows": "all" }
+    },
+    {
+      "id": 71003,
+      "url": "https://other-fake-dev.itch.io/brine-keeper",
+      "title": "Brine Keeper",
+      "shortText": "Run a lighthouse on a salt flat.",
+      "type": "default",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71003.png",
+      "stillCoverUrl": "",
+      "platforms": { "windows": "amd64" }
+    },
+    {
+      "id": 71004,
+      "url": "https://other-fake-dev.itch.io/pocket-orbit",
+      "title": "Pocket Orbit",
+      "shortText": "A browser toy about tiny planets.",
+      "type": "html",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71004.png",
+      "stillCoverUrl": "",
+      "platforms": {}
+    },
+    {
+      "id": 71005,
+      "url": "https://fake-studio.itch.io/quiet-tides-ost",
+      "title": "Quiet Tides (Soundtrack)",
+      "shortText": "Twelve tracks of calm sea.",
+      "type": "default",
+      "classification": "soundtrack",
+      "coverUrl": "{BASE}/covers/71005.png",
+      "stillCoverUrl": "",
+      "platforms": {}
+    },
+    {
+      "id": 71006,
+      "url": "https://third-fake-dev.itch.io/tin-lighthouse",
+      "title": "Tin Lighthouse",
+      "shortText": "A small level editor for lighthouse puzzles.",
+      "type": "default",
+      "classification": "tool",
+      "coverUrl": "{BASE}/covers/71006.png",
+      "stillCoverUrl": "",
+      "platforms": { "linux": "all" }
+    }
+  ],
+  "ownedKeys": [
+    { "id": 61001, "gameId": 71001, "ownerId": 9100001 },
+    { "id": 61002, "gameId": 71002, "ownerId": 9100001 },
+    { "id": 61003, "gameId": 71003, "ownerId": 9100001 },
+    { "id": 61004, "gameId": 71004, "ownerId": 9100001 },
+    { "id": 61005, "gameId": 71005, "ownerId": 9100001 },
+    { "id": 61006, "gameId": 71006, "ownerId": 9100001 },
+    { "id": 61007, "gameId": 71002, "ownerId": 9100001 }
+  ],
+  "uploads": {
+    "71001": [
+      {
+        "id": 81001,
+        "filename": "lantern-drift-linux.zip",
+        "displayName": "Lantern Drift for Linux",
+        "size": 48213504,
+        "channelName": "linux",
+        "buildId": 91001,
+        "build": { "id": 91001, "uploadId": 81001, "gameId": 71001, "version": 3, "userVersion": "1.2.0" },
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "linux": "amd64" }
+      },
+      {
+        "id": 81002,
+        "filename": "lantern-drift-windows.zip",
+        "displayName": "Lantern Drift for Windows",
+        "size": 51380224,
+        "channelName": "windows",
+        "buildId": 91011,
+        "build": { "id": 91011, "uploadId": 81002, "gameId": 71001, "version": 3, "userVersion": "1.2.0" },
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "windows": "all" }
+      }
+    ],
+    "71002": [
+      {
+        "id": 81003,
+        "filename": "moss-courier-win64.zip",
+        "displayName": "",
+        "size": 20971520,
+        "channelName": "",
+        "buildId": 0,
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "windows": "all" }
+      }
+    ],
+    "71003": [
+      {
+        "id": 81004,
+        "filename": "BrineKeeperSetup.exe",
+        "displayName": "Brine Keeper installer",
+        "size": 73400320,
+        "channelName": "",
+        "buildId": 0,
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "windows": "amd64" }
+      }
+    ],
+    "71004": [
+      {
+        "id": 81005,
+        "filename": "pocket-orbit-html.zip",
+        "displayName": "Play in browser",
+        "size": 1048576,
+        "channelName": "html5",
+        "buildId": 0,
+        "type": "html",
+        "demo": false,
+        "preorder": false,
+        "platforms": {}
+      }
+    ],
+    "71005": [
+      {
+        "id": 81006,
+        "filename": "quiet-tides-mp3.zip",
+        "displayName": "MP3",
+        "size": 98566144,
+        "channelName": "",
+        "buildId": 0,
+        "type": "soundtrack",
+        "demo": false,
+        "preorder": false,
+        "platforms": {}
+      }
+    ],
+    "71006": [
+      {
+        "id": 81007,
+        "filename": "tin-lighthouse-linux.tar.gz",
+        "displayName": "Tin Lighthouse (Linux)",
+        "size": 5242880,
+        "channelName": "linux-universal",
+        "buildId": 0,
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "linux": "all" }
+      }
+    ]
+  },
+  "updates": {
+    "_comment": "CheckUpdate offers this build to a cave of the game whose installed build differs.",
+    "71001": {
+      "upload": {
+        "id": 81001,
+        "filename": "lantern-drift-linux.zip",
+        "displayName": "Lantern Drift for Linux",
+        "size": 48758784,
+        "channelName": "linux",
+        "buildId": 91002,
+        "build": { "id": 91002, "uploadId": 81001, "gameId": 71001, "version": 4, "userVersion": "1.3.0" },
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "linux": "amd64" }
+      },
+      "build": { "id": 91002, "uploadId": 81001, "gameId": 71001, "version": 4, "userVersion": "1.3.0" }
+    }
+  }
+}
