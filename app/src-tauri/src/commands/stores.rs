@@ -1,4 +1,4 @@
-//! External game stores (GOG, Epic, Amazon, Steam) commands and events
+//! External game stores (GOG, Epic, Amazon, itch.io, Steam) commands and events
 //! (`docs/stores-phase1-plan.md` "Tauri commands and events",
 //! `docs/stores-phase2-plan.md` "App"). Thin wrappers: each store command
 //! finds its store's backend (`backend_for`, `backend_for_key`) and calls
@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use super::{ensure_library_idle, err, AppState};
-use crate::stores_service::{itch, JobCtx, StoreBackend};
+use crate::stores_service::{JobCtx, StoreBackend};
 
 /// Emitted with the full `StoreStatus[]` whenever a store's status changes.
 pub const STORES_CHANGED_EVENT: &str = "stores-changed";
@@ -76,6 +76,9 @@ pub enum StoreConnection {
     Connected,
     Expired,
     NotConnected,
+    /// itch.io: the system browser is open on itch.io's sign-in page and
+    /// GRID waits for its callback (`waiting_for_browser`).
+    WaitingForBrowser,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -227,6 +230,16 @@ pub struct StoreVersionOption {
     pub recommended: bool,
     pub download_bytes: u64,
     pub disk_bytes: u64,
+    /// itch.io: the upload this choice installs (`StoreInstallRequest::
+    /// upload_id`); left out for every other store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
+    /// itch.io: the upload's name ("Frog Quest Linux (demo)").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// itch.io: a line under the name ("Windows build · runs with Proton").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -250,6 +263,10 @@ pub struct StoreInstallRequest {
     pub dlc_ids: Vec<String>,
     pub install_dir: String,
     pub compat_tool: String,
+    /// itch.io: the chosen upload (`StoreVersionOption::upload_id`); `""`
+    /// (or left out) takes the default one. Ignored by every other store.
+    #[serde(default)]
+    pub upload_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -396,14 +413,13 @@ fn store_kind(source: &str) -> Result<StoreKind, String> {
     StoreKind::parse(source.trim()).ok_or_else(|| UNSUPPORTED_STORE.to_string())
 }
 
-/// The backend for a `source` argument. A store with no backend yet
-/// (itch.io) is refused in its own words.
+/// The backend for a `source` argument.
 fn backend_for(state: &AppState, source: &str) -> Result<Arc<dyn StoreBackend>, String> {
     let kind = store_kind(source)?;
     state
         .stores
         .backend(kind)
-        .ok_or_else(|| itch::refusal(kind, UNSUPPORTED_STORE))
+        .ok_or_else(|| UNSUPPORTED_STORE.to_string())
 }
 
 /// A store game key's store and product id (GOG product id, Epic app name,
@@ -427,7 +443,7 @@ fn backend_for_key(
     let backend = state
         .stores
         .backend(kind)
-        .ok_or_else(|| itch::refusal(kind, UNSUPPORTED_STORE))?;
+        .ok_or_else(|| UNSUPPORTED_STORE.to_string())?;
     Ok((backend, kind, id))
 }
 
@@ -1015,6 +1031,76 @@ fn inspection_ipc(insp: &offline::Inspection, product: Option<&GogProduct>) -> I
         verdict,
         free_bytes: None,
     }
+}
+
+// --- itch.io sign-in (the system browser, or a pasted API key) ----------------
+
+/// The e2e build's file the browser opens are recorded in, one URL per line,
+/// instead of a real browser opening (an e2e spec reads the authorize URL
+/// from it and follows it to the mock itch.io).
+#[cfg(feature = "e2e")]
+pub const E2E_OPENED_URLS_ENV: &str = "GRID_LAUNCHER_E2E_OPENED_URLS_FILE";
+
+/// Opens `url` in the system browser (the opener every external link
+/// uses). An e2e build with [`E2E_OPENED_URLS_ENV`] set appends it to that
+/// file instead. The URL is never logged.
+fn open_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    if let Some(file) = std::env::var_os(E2E_OPENED_URLS_ENV).filter(|f| !f.is_empty()) {
+        use std::io::Write as _;
+        return std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut out| writeln!(out, "{url}"))
+            .map_err(|e| e.kind().to_string());
+    }
+    use tauri_plugin_opener::OpenerExt as _;
+    app.opener().open_url(url, None::<&str>).map_err(err)
+}
+
+/// Opens itch.io's sign-in page in the system browser and waits for it on a
+/// task: the outcome is a [`STORE_LOGIN_EVENT`] (`connected`, `failed`,
+/// `cancelled`), and itch.io's status shows `waiting_for_browser` meanwhile.
+/// `Err` when the sign-in can't start (port 41275 busy: the UI offers the
+/// API key). While GRID already waits, the same page opens again.
+#[tauri::command]
+pub async fn itch_open_login_browser(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let itch = state.stores.itch.clone();
+    let open_app = app.clone();
+    itch.open_login_browser(
+        Box::new(move |url: &str| open_in_browser(&open_app, url)),
+        Box::new(move |itch| StoreBackend::check_updates(itch, app)),
+    )
+    .await
+}
+
+/// Stops waiting for the browser (its task reports `cancelled`).
+#[tauri::command]
+pub async fn itch_cancel_login(state: State<'_, AppState>) -> Result<(), String> {
+    state.stores.itch.cancel_login();
+    Ok(())
+}
+
+/// Signs in with a pasted itch.io API key. The key comes over IPC once (the
+/// form's field, as other stores' pasted codes), goes to butler and is never
+/// answered back, logged or saved by GRID; butler keeps it in `butler.db`.
+#[tauri::command]
+pub async fn itch_login_api_key(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    key: String,
+) -> Result<(), String> {
+    let itch = state.stores.itch.clone();
+    let result = itch.login_api_key(&key).await;
+    drop(key);
+    if result.is_ok() {
+        StoreBackend::check_updates(itch, app);
+    }
+    result
 }
 
 // --- Steam (Settings › Stores › Steam, and Steam's own links) ----------------

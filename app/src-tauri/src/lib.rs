@@ -747,6 +747,12 @@ pub fn run() {
                     install.set_wizard_allowed(Arc::new(move || {
                         handle.state::<AppState>().ui_mode.mode() != commands::tv::UiMode::Tv
                     }));
+                    // itch.io's jobs run setup programs through their own
+                    // context; the same rule holds.
+                    state
+                        .stores
+                        .itch
+                        .set_wizard_allowed(install.wizard_allowed());
                 }
                 if let Ok(launch) = &state.launch {
                     state.stores.install_session_finished_hook(launch);
@@ -763,7 +769,8 @@ pub fn run() {
                     stores.steam.spawn_background();
                     updates.spawn_store_check(handle.clone(), stores.gog.clone());
                     updates.spawn_store_check(handle.clone(), stores.epic.clone());
-                    updates.spawn_store_check(handle, stores.amazon.clone());
+                    updates.spawn_store_check(handle.clone(), stores.amazon.clone());
+                    updates.spawn_store_check(handle, stores.itch.clone());
                 });
             }
             if let Ok(launch) = &state.launch {
@@ -1012,6 +1019,9 @@ pub fn run() {
             commands::stores::store_connect,
             commands::stores::store_cancel_login,
             commands::stores::store_disconnect,
+            commands::stores::itch_open_login_browser,
+            commands::stores::itch_cancel_login,
+            commands::stores::itch_login_api_key,
             commands::stores::steam_test,
             commands::stores::steam_save,
             commands::stores::steam_remove_key,
@@ -1045,8 +1055,16 @@ pub fn run() {
             commands::stores::install_store_from_drive,
             commands::stores::remove_store_from_drive,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // GRID exits: itch.io's butler daemon stops gracefully
+            // (`Meta.Shutdown`); its --destiny-pid ends it anyway if not.
+            if let tauri::RunEvent::Exit = event {
+                let stores = app.state::<AppState>().stores.clone();
+                tauri::async_runtime::block_on(stores.shutdown());
+            }
+        });
 }
 
 #[cfg(test)]

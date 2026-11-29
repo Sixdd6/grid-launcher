@@ -1377,7 +1377,7 @@ export type StoreSource = Exclude<GameSource, 'romm'>;
 export type StorePlatform = 'linux' | 'windows';
 export type ToolStatus = {
   /** `''` for Steam, which has no tool. */
-  name: 'gogdl' | 'legendary' | 'nile' | '';
+  name: 'gogdl' | 'legendary' | 'nile' | 'butler' | '';
   version: string;
   state: 'not_installed' | 'installing' | 'installed' | 'failed';
   size_bytes: number;
@@ -1387,9 +1387,11 @@ export type ToolStatus = {
   done: number;
   total: number;
 };
+/** `waiting_for_browser`: itch.io only, while its sign-in page is open in the system browser. */
+export type StoreConnection = 'connected' | 'expired' | 'not_connected' | 'waiting_for_browser';
 export type StoreStatus = {
   source: StoreSource;
-  connection: 'connected' | 'expired' | 'not_connected';
+  connection: StoreConnection;
   username: string;
   tool: ToolStatus;
   owned: 'idle' | 'loading' | 'ready' | 'error';
@@ -1444,7 +1446,7 @@ export type StoreGame = {
   version: string;
   update_version: string;
   /** `steam`: installed through GRID's Install in Steam; `steam_outside`: found in Steam's files. */
-  origin: 'gogdl' | 'offline' | 'drive' | 'legendary' | 'nile' | 'steam' | 'steam_outside' | null;
+  origin: 'gogdl' | 'offline' | 'drive' | 'legendary' | 'nile' | 'butler' | 'steam' | 'steam_outside' | null;
   not_supported: string;
   dlc: StoreDlc[];
   cloud: 'off' | 'none' | 'synced' | 'conflict' | 'unknown';
@@ -1453,8 +1455,20 @@ export type StoreGame = {
   compat_tool: string;
 };
 export type StoreLibrary = { status: StoreStatus; installed: StoreGame[]; available: StoreGame[] };
+export type StoreVersionOption = {
+  platform: StorePlatform;
+  recommended: boolean;
+  download_bytes: number;
+  disk_bytes: number;
+  /** itch.io only: the upload this choice installs (send it back as `StoreInstallRequest.upload_id`). */
+  upload_id?: string;
+  /** itch.io only: the upload's name. */
+  label?: string;
+  /** itch.io only: a line under the name ("Windows build · runs with Proton"). */
+  note?: string;
+};
 export type StoreInstallOptions = {
-  versions: { platform: StorePlatform; recommended: boolean; download_bytes: number; disk_bytes: number }[];
+  versions: StoreVersionOption[];
   languages: string[];
   default_language: string;
   dlc: StoreDlc[];
@@ -1470,6 +1484,8 @@ export type StoreInstallRequest = {
   dlc_ids: string[];
   install_dir: string;
   compat_tool: string;
+  /** itch.io only: the chosen upload; left out (or `''`) takes the default one. */
+  upload_id?: string;
 };
 export type StoreGameSettings = {
   install_dir: string;
@@ -1973,6 +1989,12 @@ export const api = {
   storeCancelLogin: (source: StoreSource) => invoke<void>('store_cancel_login', { source }),
   storeDisconnect: (source: StoreSource) => invoke<void>('store_disconnect', { source }),
   storeInstallTool: (source: StoreSource) => invoke<void>('store_install_tool', { source }),
+  /** itch.io: opens its sign-in page in the system browser; the outcome is a `store-login` event. Rejects when port 41275 is busy (offer the API key). */
+  itchOpenLoginBrowser: () => invoke<void>('itch_open_login_browser'),
+  /** itch.io: stops waiting for the browser (`store-login` `cancelled`). */
+  itchCancelLogin: () => invoke<void>('itch_cancel_login'),
+  /** itch.io: signs in with a pasted API key. Never echoed back. */
+  itchLoginApiKey: (key: string) => invoke<void>('itch_login_api_key', { key }),
   /** TV mode's on-screen keyboard: types `text` into the login page. */
   storeLoginType: (text: string) => invoke<void>('store_login_type', { text }),
   storeSetInstallDir: (source: StoreSource, path: string) =>

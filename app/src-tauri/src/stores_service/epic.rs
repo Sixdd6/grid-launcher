@@ -1082,7 +1082,9 @@ impl EpicStore {
         match connection {
             StoreConnection::Connected => {}
             StoreConnection::Expired => return Err(StoreError::LoginExpired.to_string()),
-            StoreConnection::NotConnected => return Err(StoreError::NotSignedIn.to_string()),
+            StoreConnection::NotConnected | StoreConnection::WaitingForBrowser => {
+                return Err(StoreError::NotSignedIn.to_string())
+            }
         }
         if let ToolPhase::Failed(problem) = &tool {
             return Err(problem.clone());
@@ -1818,6 +1820,9 @@ pub fn install_options_ipc(
             recommended: true,
             download_bytes: options.download_bytes,
             disk_bytes: options.disk_bytes,
+            upload_id: None,
+            label: None,
+            note: None,
         }],
         languages: Vec::new(),
         default_language: String::new(),
@@ -2559,6 +2564,7 @@ mod tests {
             dlc_ids: vec!["GlimmerDlc".into()],
             install_dir: dir.join("Epic Games/Glimmer Deep").to_string_lossy().into(),
             compat_tool: "GE-Proton9-20".into(),
+            upload_id: String::new(),
         };
         let refused = rt()
             .block_on(h.service.clone().install_job_for(

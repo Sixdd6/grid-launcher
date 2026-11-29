@@ -970,7 +970,9 @@ impl AmazonStore {
         match connection {
             StoreConnection::Connected => {}
             StoreConnection::Expired => return Err(StoreError::LoginExpired.to_string()),
-            StoreConnection::NotConnected => return Err(StoreError::NotSignedIn.to_string()),
+            StoreConnection::NotConnected | StoreConnection::WaitingForBrowser => {
+                return Err(StoreError::NotSignedIn.to_string())
+            }
         }
         if let ToolPhase::Failed(problem) = &tool {
             return Err(problem.clone());
@@ -1578,6 +1580,9 @@ pub fn install_options_ipc(
             recommended: true,
             download_bytes: size,
             disk_bytes: size,
+            upload_id: None,
+            label: None,
+            note: None,
         }],
         languages: Vec::new(),
         default_language: String::new(),
@@ -2371,6 +2376,7 @@ mod tests {
             dlc_ids: Vec::new(),
             install_dir: dir.into(),
             compat_tool: "GE-Proton9-20".into(),
+            upload_id: String::new(),
         };
         let folder = dir.join("Amazon Games/Kettle Drum");
         let job = h

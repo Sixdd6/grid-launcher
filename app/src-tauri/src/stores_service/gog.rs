@@ -1064,7 +1064,9 @@ impl GogStore {
         match connection {
             StoreConnection::Connected => {}
             StoreConnection::Expired => return Err(StoreError::LoginExpired.to_string()),
-            StoreConnection::NotConnected => return Err(StoreError::NotSignedIn.to_string()),
+            StoreConnection::NotConnected | StoreConnection::WaitingForBrowser => {
+                return Err(StoreError::NotSignedIn.to_string())
+            }
         }
         if let ToolPhase::Failed(problem) = &tool {
             return Err(problem.clone());
@@ -1773,6 +1775,9 @@ pub fn install_options_ipc(
                     || (!has_linux && version.platform == GogPlatform::Windows),
                 download_bytes: version.download_bytes,
                 disk_bytes: version.disk_bytes,
+                upload_id: None,
+                label: None,
+                note: None,
             })
             .collect(),
         languages: options.languages.clone(),

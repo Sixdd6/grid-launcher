@@ -11,9 +11,12 @@
 //!   (Phase 4): no tool, no login window, no GRID-run job; its launches are
 //!   watched sessions ([`StoreBackend::launch_watched`]). Step 0 stubs its
 //!   commands with `not implemented`.
-//! - [`itch`]: itch.io's Phase 0 stub (`docs/stores-itch-plan.md`): no
-//!   backend yet, so every command refuses it ([`itch::ITCH_UNAVAILABLE`])
-//!   and no status carries it.
+//! - [`itch`]: [`ItchStore`], itch.io through grid-core's `stores::itch`
+//!   and butlerd (`docs/stores-itch-plan.md` Phase 3): no login window (the
+//!   system browser signs in, `itch_open_login_browser`, or a pasted API
+//!   key), one butler daemon per session ([`itch::Butler`]), stopped by
+//!   [`StoresService::shutdown`] when GRID exits. The UI doesn't show it
+//!   yet (`ENABLED_STORES`).
 //!
 //! [`StoresService`] is the facade the app holds: it routes a store id to
 //! its backend ([`StoresService::backend`]), assembles every store's
@@ -65,6 +68,7 @@ use crate::store_auth::LoginSpec;
 pub use amazon::AmazonStore;
 pub use epic::EpicStore;
 pub use gog::{notice, GogStore};
+pub use itch::ItchStore;
 pub use steam::SteamStore;
 
 /// A boxed, sendable future: the async methods of [`StoreBackend`] and the
@@ -415,30 +419,34 @@ impl StoreLaunchHook for StoreLaunchRouter {
 
 // --- the facade ------------------------------------------------------------------
 
-/// The external stores: GOG, Epic, Amazon and Steam.
+/// The external stores: GOG, Epic, Amazon, itch.io and Steam.
 pub struct StoresService {
     shared: Arc<StoreShared>,
     data_dir: PathBuf,
     pub gog: Arc<GogStore>,
     pub epic: Arc<EpicStore>,
     pub amazon: Arc<AmazonStore>,
+    pub itch: Arc<ItchStore>,
     pub steam: Arc<SteamStore>,
 }
 
 impl StoresService {
-    /// The facade over `gog`, `epic`, `amazon` and `steam`, registered on
-    /// `shared` in the frontend's `STORE_ORDER` (amazon, epic, gog, steam).
+    /// The facade over `gog`, `epic`, `amazon`, `itch` and `steam`,
+    /// registered on `shared` in the frontend's `STORE_ORDER` (amazon, epic,
+    /// gog, itch, steam).
     pub fn new(
         shared: Arc<StoreShared>,
         data_dir: PathBuf,
         gog: Arc<GogStore>,
         epic: Arc<EpicStore>,
         amazon: Arc<AmazonStore>,
+        itch: Arc<ItchStore>,
         steam: Arc<SteamStore>,
     ) -> Arc<Self> {
         shared.register(amazon.clone());
         shared.register(epic.clone());
         shared.register(gog.clone());
+        shared.register(itch.clone());
         shared.register(steam.clone());
         Arc::new(StoresService {
             shared,
@@ -446,6 +454,7 @@ impl StoresService {
             gog,
             epic,
             amazon,
+            itch,
             steam,
         })
     }
@@ -474,9 +483,15 @@ impl StoresService {
             http.clone(),
             shared.clone(),
         );
-        let amazon = AmazonStore::real(data_dir.clone(), config_path.clone(), http, shared.clone());
+        let amazon = AmazonStore::real(
+            data_dir.clone(),
+            config_path.clone(),
+            http.clone(),
+            shared.clone(),
+        );
+        let itch = ItchStore::real(data_dir.clone(), config_path.clone(), http, shared.clone());
         let steam = SteamStore::real(config_path, steam_keys, shared.clone());
-        StoresService::new(shared, data_dir, gog, epic, amazon, steam)
+        StoresService::new(shared, data_dir, gog, epic, amazon, itch, steam)
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -501,25 +516,31 @@ impl StoresService {
     }
 
     /// The backend for `kind`. `Option` so a later store can be added
-    /// before its backend: itch.io has none yet (its commands refuse with
-    /// [`itch::refusal`]).
+    /// before its backend (its commands then refuse it).
     pub fn backend(&self, kind: StoreKind) -> Option<Arc<dyn StoreBackend>> {
         match kind {
             StoreKind::Gog => Some(self.gog.clone()),
             StoreKind::Epic => Some(self.epic.clone()),
             StoreKind::Amazon => Some(self.amazon.clone()),
+            StoreKind::Itch => Some(self.itch.clone()),
             StoreKind::Steam => Some(self.steam.clone()),
-            StoreKind::Itch => None,
         }
     }
 
-    fn backends(&self) -> [Arc<dyn StoreBackend>; 4] {
+    fn backends(&self) -> [Arc<dyn StoreBackend>; 5] {
         [
             self.amazon.clone(),
             self.epic.clone(),
             self.gog.clone(),
+            self.itch.clone(),
             self.steam.clone(),
         ]
+    }
+
+    /// GRID exits: what a store runs in the background stops gracefully
+    /// (itch.io's butler daemon: `Meta.Shutdown`).
+    pub async fn shutdown(&self) {
+        self.itch.shutdown().await;
     }
 
     /// Startup: every store's tool, cache and connection.
@@ -636,7 +657,7 @@ mod tests {
     fn statuses_come_in_store_order_and_backends_route() {
         let (stores, _dir) = facade();
         let sources: Vec<String> = stores.statuses().into_iter().map(|s| s.source).collect();
-        assert_eq!(sources, ["amazon", "epic", "gog", "steam"]);
+        assert_eq!(sources, ["amazon", "epic", "gog", "itch", "steam"]);
         assert_eq!(
             stores.backend(StoreKind::Gog).unwrap().kind(),
             StoreKind::Gog
@@ -661,11 +682,14 @@ mod tests {
             stores.shared.backend(StoreKind::Steam).unwrap().kind(),
             StoreKind::Steam
         );
-        assert!(
-            stores.backend(StoreKind::Itch).is_none(),
-            "itch.io has no backend in Phase 0"
+        assert_eq!(
+            stores.backend(StoreKind::Itch).unwrap().kind(),
+            StoreKind::Itch
         );
-        assert!(stores.shared.backend(StoreKind::Itch).is_none());
+        assert_eq!(
+            stores.shared.backend(StoreKind::Itch).unwrap().kind(),
+            StoreKind::Itch
+        );
     }
 
     #[test]
@@ -699,7 +723,7 @@ mod tests {
         stores.epic.changed();
         let events = events.lock().unwrap();
         match events.as_slice() {
-            [StoreEvent::Changed(statuses)] => assert_eq!(statuses.len(), 4),
+            [StoreEvent::Changed(statuses)] => assert_eq!(statuses.len(), 5),
             other => panic!("{other:?}"),
         }
     }
@@ -714,6 +738,7 @@ mod tests {
             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/library_600x900.jpg"
         ));
         assert!(stores.is_art_url("https://steamcdn-a.akamaihd.net/steam/apps/620/header.jpg"));
+        assert!(stores.is_art_url("https://img.itch.zone/aW1nLzEyMw==/315x250%23c/cover.png"));
         assert!(!stores.is_art_url("https://other.akamaihd.net/a.jpg"));
         assert!(!stores.is_art_url("https://romm.example/a.jpg"));
     }
@@ -776,7 +801,12 @@ mod tests {
         let registry = Arc::new(Registry::open(&registry_dir.path().join("r.db")).unwrap());
         stores.set_registry(registry.clone());
         let launch = LaunchService::new(registry, registry_dir.path().join("config.toml"));
-        for kind in [StoreKind::Gog, StoreKind::Epic, StoreKind::Amazon] {
+        for kind in [
+            StoreKind::Gog,
+            StoreKind::Epic,
+            StoreKind::Amazon,
+            StoreKind::Itch,
+        ] {
             let key = GameKey::store(kind, "x".to_string());
             assert!(stores
                 .backend(kind)

@@ -31,7 +31,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::Semaphore;
 
 use crate::commands::stores::StoreConnection;
-use crate::stores_service::{AmazonStore, BoxFut, EpicStore, GogStore, StoresService};
+use crate::stores_service::{AmazonStore, BoxFut, EpicStore, GogStore, ItchStore, StoresService};
 
 pub const UPDATES_CHANGED_EVENT: &str = "updates-changed";
 /// Verbatim (details_view_mixin.py:1818).
@@ -624,6 +624,45 @@ impl StoreUpdateSource for AmazonStore {
     }
     fn changed(&self) {
         AmazonStore::changed(self)
+    }
+}
+
+impl StoreUpdateSource for ItchStore {
+    fn kind(&self) -> StoreKind {
+        StoreKind::Itch
+    }
+    fn ready(&self) -> bool {
+        ItchStore::ready(self)
+    }
+    fn registry(&self) -> Option<Arc<Registry>> {
+        ItchStore::registry(self)
+    }
+    fn find(
+        self: Arc<Self>,
+        rows: Vec<InstalledGame>,
+    ) -> BoxFut<'static, Result<Vec<StoreUpdate>, StoreError>> {
+        Box::pin(async move {
+            let found = self.find_updates(rows).await?;
+            Ok(found
+                .iter()
+                .map(|update| StoreUpdate {
+                    store_id: update.store_id.clone(),
+                    version: crate::stores_service::itch::update_version(update),
+                    build_id: crate::stores_service::itch::update_build_id(update),
+                })
+                .collect())
+        })
+    }
+    fn failed(&self, error: StoreError) {
+        let _ = self.store_error(error);
+    }
+    fn update_notice(&self, title: &str, version: &str) {
+        self.notice(crate::stores_service::itch::notice::update_available(
+            title, version,
+        ));
+    }
+    fn changed(&self) {
+        ItchStore::changed(self)
     }
 }
 
