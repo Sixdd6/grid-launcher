@@ -24,6 +24,8 @@ describe('the TV welcome (TVRommStorefront README § The welcome)', () => {
     expect(rows[0].sub).toBe(storeOffLine('amazon'));
     expect(storeOffLine('gog')).toBe("Sign in on GOG's own page. GRID never sees your password.");
     expect(storeOffLine('steam')).toBe('Installed Steam games show as soon as Steam is set up here.');
+    // itch.io's row opens its page: the browser or an API key, never a login window.
+    expect(storeOffLine('itch')).toBe('Sign in on itch.io in your browser, or use an API key.');
   });
 
   it('Skip for now until something is connected, then Continue', () => {

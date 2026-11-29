@@ -565,6 +565,12 @@ export class FakeStores {
   private itchJobs = new Map<number, FakeUpload>();
   /** Ticks an itch.io setup window stays open. */
   private itchWizard = new Map<number, number>();
+  /**
+   * A setup program may open its window (the desktop); `false` is TV mode,
+   * which installs silently only: a setup program with no silent mode fails
+   * and keeps it (TVItchStore README § Downloads).
+   */
+  wizardAllowed = true;
   /** The next Steam Test's answer, once (the prototype's "next Test result" button); `null` follows the key and SteamID64. */
   nextSteamTest: SteamTestResult | null = null;
   /** How long a Steam Test waits, so "Asking Steam…" shows (ms; tests set 0). */
@@ -880,7 +886,12 @@ export class FakeStores {
         const up = this.itchJobs.get(e.id);
         const step = e.phase === 'installer_silent' ? 0.08 : 0.05;
         e.install_processed_bytes = Math.min(e.install_total_bytes, e.install_processed_bytes + Math.round(e.install_total_bytes * step));
-        if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3) {
+        if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3 && !this.wizardAllowed) {
+          e.status = 'failed';
+          e.failure = { code: 'installer_silent_failed', base_title: '', base_gog_id: '', kept: true, reason: 'its setup program has no silent mode' };
+          e.error = 'Couldn’t run the setup program silently: its setup program has no silent mode.';
+          moved = true;
+        } else if (up?.nosilent && e.phase === 'installer_silent' && e.install_processed_bytes >= e.install_total_bytes * 0.3) {
           // No silent mode: its setup window opens (Downloads raises the card).
           e.phase = 'installer_wizard';
           this.itchWizard.set(e.id, 10);
