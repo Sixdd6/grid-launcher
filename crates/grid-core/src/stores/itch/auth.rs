@@ -42,8 +42,9 @@ pub const CALLBACK_PORT: u16 = 41275;
 /// The path of [`ITCH_REDIRECT_URI`].
 pub const CALLBACK_PATH: &str = "/itch/callback";
 
-/// How long GRID waits for the browser by default.
-pub const CALLBACK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// How long GRID waits for the browser by default: 5 minutes (the ItchStore
+/// design, decision 4: the Steam wait's number; itch.io sets none).
+pub const CALLBACK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// How long one browser connection may take to send its request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
