@@ -6,7 +6,8 @@
   // installer… and Refresh on the right.
   import type { StoreGame, StoreStatus } from '../../api';
   import { navigation } from '../../stores/navigation.svelte';
-  import type { StorePart } from '../rail';
+  import { availBlock, type StorePart } from '../rail';
+  import { itchHiddenChip } from '../itch';
   import { storeChips, storeCountLine, storeHeaderActions, storeViewTitle } from '../view';
   import { openInstaller, refreshStore, signIn } from './ui.svelte';
 
@@ -30,6 +31,8 @@
   let title = $derived(storeViewTitle(status.source, part));
   let chips = $derived(storeChips(status));
   let actions = $derived(storeHeaderActions(status, part, installedCount));
+  /** itch.io's Available: how many entries it lists that GRID hides ("4 not shown"). */
+  let hiddenChip = $derived(status.source === 'itch' && part === 'available' && availBlock(status) === '' ? itchHiddenChip(status) : null);
 
   function chipAct(act: 'settings' | 'sign_in' | null) {
     if (act === 'settings') navigation.goSettings('stores');
@@ -41,11 +44,14 @@
   <h2 data-testid="library-title">{title.title} <span class="sub">· {title.sub}</span></h2>
   <p data-testid="library-count" class="counts">{storeCountLine(status, part, games, now)}</p>
   <div class="chips" data-testid="store-header-chips">
-    {#each chips as c (c.testId)}
+    {#each chips as c, i (c.testId)}
       {#if c.act}
         <button class="chip link" class:warn={c.warn} data-testid={c.testId} onclick={() => chipAct(c.act)}>{c.text}</button>
       {:else}
         <span class="chip" data-testid={c.testId}>{c.text}</span>
+      {/if}
+      {#if i === 0 && hiddenChip}
+        <button class="chip link" data-testid="store-chip-hidden" title={hiddenChip.title} onclick={() => navigation.goSettings('stores')}>{hiddenChip.text}</button>
       {/if}
     {/each}
     {#if actions.backupAll > 0}
