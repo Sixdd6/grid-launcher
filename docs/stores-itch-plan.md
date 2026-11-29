@@ -12,14 +12,14 @@ follows it.
   needed). itch tokens don't expire and have no refresh token. butler does the code exchange
   (`Profile.LoginWithOAuthCode`) and keeps the credential in its own `butler.db` (decision 2026-11-28,
   below), so GRID never holds the OAuth token; a pasted API key goes straight to `Profile.LoginWithAPIKey`.
-  Disconnect calls `Profile.Forget` and deletes `<data_dir>/stores/itch/`. `ITCH_CLIENT_ID` is
+  Disconnect calls `Profile.Forget` and deletes `<data_dir>/stores/butler/`. `ITCH_CLIENT_ID` is
   `5c627be71bdcab532d6ff92fe96b98b9` (public; registered by the maintainer 2026-11-28).
 - **Credential storage (2026-11-28):** the store-token exception in AGENTS.md extends to butler: its
-  credential lives only in `<data_dir>/stores/itch/butler.db` (0700 folder, 0600 files), butler's stdout,
+  credential lives only in `<data_dir>/stores/butler/butler.db` (0700 folder, 0600 files), butler's stdout,
   stderr and JSON-RPC traffic are never logged or forwarded, and Disconnect deletes the folder. AGENTS.md
   and `scripts/check_secret_hygiene.sh` are updated in Phase 5. Fixtures use `FAKE-STORE-TOKEN-not-real`.
 - **Installs:** itch's official butler (MIT), run as butlerd (JSON-RPC over TCP), downloaded as a
-  managed tool from broth (pinned version, sha256). Its db and logs live in `<data_dir>/stores/itch/`
+  managed tool from broth (pinned version, sha256). Its db and logs live in `<data_dir>/stores/butler/`
   (0700 folder, 0600 files, deleted on Disconnect). butlerd output is never logged or forwarded; its
   RPC secret is a `SecretString`. No windows-arm64 build exists.
 - **Launching:** GRID launches games itself: native, or Proton/umu for Windows-only uploads on Linux.
