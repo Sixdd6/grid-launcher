@@ -68,3 +68,10 @@ html[data-ui='tv'] .tv .swin-ph { width: 30rem; display: flex; flex-direction: c
 html[data-ui='tv'] .tv .swin-ph b { color: var(--text-h); font-size: 1.15rem; }
 html[data-ui='tv'] .tv .swin-foot { display: flex; align-items: center; gap: 1rem; padding: .8rem 1.2rem; background: var(--surface); border-top: 1px solid var(--line); }
 html[data-ui='tv'] .tv .swin-foot .note { margin: 0 auto 0 0; }
+/* itch.io in TV mode (prototype tvitch.css): the waiting-for-the-browser page. */
+html[data-ui='tv'] .tv .tit-wait .box { width: 46rem; }
+html[data-ui='tv'] .tv .tit-wait .box > .smono { display: grid; margin: 0 auto .8rem; }
+html[data-ui='tv'] .tv .tit-wait h1 { margin: 0 0 .8rem; font-size: 1.9rem; font-weight: 700; color: var(--text-h); }
+html[data-ui='tv'] .tv .tit-wait p { margin: 0 auto .7rem; max-width: 38rem; color: var(--text); font-size: 1.1rem; line-height: 1.45; }
+html[data-ui='tv'] .tv .tit-wait p.note { color: var(--text-muted); font-size: 1rem; }
+html[data-ui='tv'] .tv .tit-wait .tit-spin { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--text-h); font-weight: 600; }

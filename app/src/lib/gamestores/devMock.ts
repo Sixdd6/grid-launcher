@@ -78,6 +78,8 @@ export function installDevMock(): void {
   const fake = new FakeStores((event, payload) => {
     void emit(event, payload);
   });
+  // TV mode installs silently only (the backend's `set_wizard_allowed(!tv_mode)`).
+  fake.wizardAllowed = !tvMode;
   fake.bootJobs();
   fake.driveGames = [
     { key: 'gog:1006', name: 'Marrowind Keep', platform: 'linux', layout: 'installer', version: '1.2', size: 22 * GB, cover: fake.games[5].cover, installed: false, added: '2026-11-12', summary: '' },
