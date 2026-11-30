@@ -11,6 +11,8 @@
   import Image from '../../Image.svelte';
   import { downloads } from '../../stores/downloads.svelte';
   import { drives } from '../../stores/drives.svelte';
+  import { anyStoreGame, itchCols } from '../../stores/itchCollections.svelte';
+  import { freeToInstall, ITCH_FREE_LINE } from '../itchCollections';
   import { gameStores } from '../../stores/gameStores.svelte';
   import { installed, refresh as refreshInstalled } from '../../stores/installed.svelte';
   import { sessions } from '../../stores/sessions.svelte';
@@ -100,7 +102,9 @@
     };
   }
 
-  let game = $derived(gameStores.game(open.key) ?? (open.drive ? fromDrive(open.drive.game) : null));
+  // A free itch.io collection game the owned library doesn't have yet (ItchStore README § Collections).
+  let game = $derived(anyStoreGame(open.key) ?? (open.drive ? fromDrive(open.drive.game) : null));
+  let colEntry = $derived(game ? itchCols.entry(game.key) : null);
   let status = $derived(game ? gameStores.status(game.source) : null);
   let job = $derived(game ? liveJobFor(downloads.entries, game.key) : null);
   let session = $derived(game ? sessions.sessionForKey(game.key) : undefined);
@@ -163,10 +167,14 @@
   let buttons = $derived(game ? storeButtons({ game, status, job, playing, confirm, drive: driveCtx }) : []);
   let lines = $derived(
     game
-      ? storeLines(
-          { game, status, job, playing, confirm, drive: driveCtx },
-          { nowSeconds: now, lastPlayedAt, compat, onDrives, syncing: false, itchBuilds },
-        )
+      ? [
+          // "Free on itch.io · installs without buying it": a free collection game you don't own.
+          ...(freeToInstall(colEntry, game) ? [{ kind: 'meta' as const, text: ITCH_FREE_LINE, testId: 'store-detail-itch-free' }] : []),
+          ...storeLines(
+            { game, status, job, playing, confirm, drive: driveCtx },
+            { nowSeconds: now, lastPlayedAt, compat, onDrives, syncing: false, itchBuilds },
+          ),
+        ]
       : [],
   );
   let chips = $derived(game ? storeDetailChips(game, playing) : []);

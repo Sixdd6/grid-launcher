@@ -185,6 +185,12 @@ pub struct UiSettings {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub rail_closed: Vec<String>,
+    /// itch.io collections' "Show games you don't own" (ItchStore README §
+    /// Collections): paid games in a collection that the user doesn't own
+    /// show too, with Buy on itch.io. One switch for every collection,
+    /// desktop and TV mode alike. Off by default.
+    #[serde(default)]
+    pub itch_show_unowned: bool,
     /// TV mode's button assignments, per controller: the controller's key
     /// (its gilrs UUID as hex; two pads of one model share a key) →
     /// `"xbox"` or `"nintendo"`. A controller with no entry starts on the
@@ -271,6 +277,7 @@ impl Default for UiSettings {
             tv_welcomed: false,
             video_volume: default_video_volume(),
             rail_closed: Vec::new(),
+            itch_show_unowned: false,
             tv_assignments: BTreeMap::new(),
         }
     }

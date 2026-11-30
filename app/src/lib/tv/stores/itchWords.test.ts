@@ -72,8 +72,11 @@ describe('the itch.io page (TVItchStore § Settings › Game stores › itch.io)
 
   it('connected: Account, Signed in with, Games you own, Not shown, Store tool, License, folder, Library, Refresh, Disconnect; no main button', () => {
     const r = rows(st());
-    expect(r.map((x) => x.key)).toEqual(['account', 'via', 'owned', 'hidden', 'tool', 'license', 'folder', 'library', 'refresh', 'disconnect']);
+    // A browser sign-in also offers Use an API key (collections need one).
+    expect(r.map((x) => x.key)).toEqual(['account', 'via', 'switchkey', 'owned', 'hidden', 'tool', 'license', 'folder', 'library', 'refresh', 'disconnect']);
     expect(r[1]).toMatchObject({ label: 'Signed in with', sub: 'butler keeps the login in GRID’s data folder', value: 'itch.io in the browser' });
+    expect(r[2]).toMatchObject({ kind: 'row', label: 'Use an API key', sub: 'Collections need an API key. Your games and installs stay as they are.', act: 'key' });
+    r.splice(2, 1);
     expect(r[3]).toMatchObject({
       label: 'Not shown',
       value: '4',
@@ -83,6 +86,7 @@ describe('the itch.io page (TVItchStore § Settings › Game stores › itch.io)
     expect(r[6]).toMatchObject({ label: 'Install folder', sub: 'New itch.io installs go here' });
     expect(r[9]).toMatchObject({ label: 'Disconnect…', danger: true });
     expect(rows(st({ itch: { signed_in_with: 'api_key', hidden: { browser: 0, macos_only: 0, not_game: 0 } } })).map((x) => x.key)).not.toContain('hidden');
+    expect(rows(st({ itch: { signed_in_with: 'api_key', hidden: { browser: 0, macos_only: 0, not_game: 0 } } })).map((x) => x.key)).not.toContain('switchkey');
     expect(rows(st({ itch: { signed_in_with: 'api_key', hidden: { browser: 0, macos_only: 0, not_game: 0 } } }))[1]).toMatchObject({ value: 'An API key' });
     expect(itchMainLabel(st(), null)).toBeNull();
     expect(itchPageSub(st())).toEqual({ text: 'Signed in as ', bold: 'sam-plays' });

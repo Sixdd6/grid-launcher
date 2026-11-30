@@ -5,16 +5,20 @@
 // closed is the one list desktop and TV mode share (`[ui] rail_closed`).
 import type { DriveStoreGame, StoreSource } from '../../api';
 import { parseStoreRailKey, storeRailKey, type StorePart, type StoreRailKey } from '../../gamestores/rail';
+import { parseItchColKey, type ItchColView } from '../../gamestores/itchCollections';
 
 const state = $state<{
   /** The Library's store row on show, or null for the desktop's rail rows. */
   view: StoreRailKey | null;
+  /** itch.io's Collections or one collection on show (TVItchStore README § Collections), instead of `view`. */
+  cols: string | null;
   /** Game keys whose cloud saves are syncing now (Sync now). */
   syncing: string[];
   /** Bumped when a drive's GOG games may have changed (a restore, a backup, a removal). */
   driveVersion: number;
 }>({
   view: null,
+  cols: null,
   syncing: [],
   driveVersion: 0,
 });
@@ -25,6 +29,13 @@ export const tvStores = {
   },
   get viewKey(): StoreRailKey | null {
     return state.view;
+  },
+  /** itch.io's Collections (`all`) or one collection on show, else null. */
+  get cols(): ItchColView | null {
+    return parseItchColKey(state.cols);
+  },
+  get colsKey(): string | null {
+    return state.cols;
   },
   syncing(key: string): boolean {
     return state.syncing.includes(key);
@@ -37,11 +48,19 @@ export const tvStores = {
 /** Moving onto a store row shows that list. */
 export function selectStoreView(source: StoreSource, part: StorePart): void {
   state.view = storeRailKey(source, part);
+  state.cols = null;
+}
+
+/** Moving onto Collections or a collection (its key) shows it. */
+export function selectColsView(key: string): void {
+  state.view = null;
+  state.cols = key;
 }
 
 /** Moving onto any other rail row leaves the store view. */
 export function clearStoreView(): void {
   state.view = null;
+  state.cols = null;
 }
 
 export function setSyncing(key: string, on: boolean): void {

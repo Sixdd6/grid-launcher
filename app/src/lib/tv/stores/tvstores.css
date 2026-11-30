@@ -75,3 +75,28 @@ html[data-ui='tv'] .tv .tit-wait h1 { margin: 0 0 .8rem; font-size: 1.9rem; font
 html[data-ui='tv'] .tv .tit-wait p { margin: 0 auto .7rem; max-width: 38rem; color: var(--text); font-size: 1.1rem; line-height: 1.45; }
 html[data-ui='tv'] .tv .tit-wait p.note { color: var(--text-muted); font-size: 1rem; }
 html[data-ui='tv'] .tv .tit-wait .tit-spin { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--text-h); font-weight: 600; }
+
+/* itch.io Collections (TVItchStore README § Collections; prototype tvitch.css):
+   the Collections row with its chevron, the collections nested under it, the
+   overview's tiles, and the FREE / NOT OWNED tags. */
+html[data-ui='tv'] .tv .ri.tit-colrow { gap: .35rem; padding-left: 1.2rem; }
+html[data-ui='tv'] .tv .ri.tit-colrow .chev { display: inline-flex; width: 1rem; flex: none; color: var(--text-muted); transition: transform 150ms ease; }
+html[data-ui='tv'] .tv .ri.tit-colrow .chev.open { transform: rotate(90deg); }
+html[data-ui='tv'] .tv .ri.tit-colrow .holds { color: var(--text-muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html[data-ui='tv'] .tv .ri .n.warn { color: var(--warning-text); font-weight: 700; }
+html[data-ui='tv'] .tv .ri.tit-colsub { padding-left: 3.6rem; font-size: .98rem; }
+html[data-ui='tv'] .tv .tit-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.4rem; }
+html[data-ui='tv'] .tv .tit-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; padding: .8rem .8rem 1rem; border-radius: 1rem; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-align: left; font: inherit; font-size: 1rem; }
+html[data-ui='tv'] .tv .tit-tile b { color: var(--text-h); font-size: 1.2rem; }
+html[data-ui='tv'] .tv .tit-tile.f { outline: .2rem solid var(--focus); outline-offset: .2rem; transform: scale(1.03); }
+html[data-ui='tv'] .tv .tit-tile.sk { min-height: 10rem; background: var(--field); }
+html[data-ui='tv'] .tv .tit-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; width: 100%; height: 6rem; margin-bottom: .3rem; border-radius: .6rem; overflow: hidden; background: var(--field); }
+html[data-ui='tv'] .tv .tit-strip > * { display: block; min-width: 0; }
+html[data-ui='tv'] .tv .tit-strip.none { grid-template-columns: 1fr; place-items: center; }
+html[data-ui='tv'] .tv .tag.tfree { top: .6rem; left: .6rem; background: var(--success); color: #fff; }
+html[data-ui='tv'] .tv .tag.tnot { top: .6rem; left: .6rem; background: rgba(12,12,18,.9); color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.45); }
+html[data-ui='tv'] .tv .cv.tit-un .cv-art { filter: saturate(.55); }
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui='tv'] .tv .ri.tit-colrow .chev { transition: none; }
+  html[data-ui='tv'] .tv .tit-tile.f { transform: none; }
+}

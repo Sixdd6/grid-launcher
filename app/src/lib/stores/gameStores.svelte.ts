@@ -201,6 +201,18 @@ export function onStoreLogin(fn: (e: StoreLoginEvent, wasExpired: boolean) => vo
   return () => loginListeners.delete(fn);
 }
 
+const activityListeners = new Set<() => void>();
+
+/**
+ * Every settled burst of store activity (a `stores-changed`, an install that
+ * ended, `installed-changed`), after the libraries were asked again. itch.io's
+ * collections reload on it.
+ */
+export function onStoresActivity(fn: () => void): () => void {
+  activityListeners.add(fn);
+  return () => activityListeners.delete(fn);
+}
+
 let started: Promise<() => void> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -210,6 +222,7 @@ function scheduleLibraries(): void {
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
     void Promise.all(state.statuses.filter(storeShown).map((s) => refreshLibrary(s.source)));
+    for (const fn of activityListeners) fn();
   }, 150);
 }
 
@@ -272,4 +285,5 @@ export function resetGameStoresForTest(): void {
   started = null;
   noticeListeners.clear();
   loginListeners.clear();
+  activityListeners.clear();
 }

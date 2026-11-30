@@ -28,7 +28,7 @@ import {
 import { normalizeTvCardLabels, normalizeTvCardSize, type TvCardLabels, type TvCardSize } from '../tv/gridSettings';
 import { tvTheme } from '../tv/theme';
 import { clampVolume, debounced, VOLUME_DEFAULT, VOLUME_SAVE_MS } from '../details/videoVolume';
-import { parseRailClosed, railGroupClosed, railGroupOf, withRailGroup, type RailGroupId } from '../library/railFold';
+import { parseRailClosed, railGroupClosed, railGroupOf, withRailGroup, type RailFoldId } from '../library/railFold';
 
 const state = $state<{
   theme: ThemeChoice;
@@ -50,6 +50,9 @@ const state = $state<{
   /** The Library rail's closed groups (`rail_closed`), one list for desktop
    *  and TV mode. */
   railClosed: string[];
+  /** itch.io collections' "Show games you don't own" (`itch_show_unowned`),
+   *  one switch for every collection, desktop and TV mode. */
+  itchShowUnowned: boolean;
   /** The stored settings have been read (or the read failed and the
    *  defaults stand). The shell waits for it: Open GRID on decides the view
    *  it opens on. */
@@ -72,6 +75,7 @@ const state = $state<{
   tvWelcomed: false,
   videoVolume: VOLUME_DEFAULT,
   railClosed: [],
+  itchShowUnowned: false,
   loaded: false,
 });
 
@@ -101,6 +105,7 @@ function payload(): UiSettings {
     tv_welcomed: state.tvWelcomed,
     video_volume: state.videoVolume,
     rail_closed: [...state.railClosed],
+    itch_show_unowned: state.itchShowUnowned,
   };
 }
 
@@ -161,8 +166,12 @@ export const uiSettings = {
     return state.railClosed;
   },
   /** Whether a Library rail group is closed (desktop and TV mode alike). */
-  railGroupClosed(id: RailGroupId): boolean {
+  railGroupClosed(id: RailFoldId): boolean {
     return railGroupClosed(state.railClosed, id);
+  },
+  /** itch.io collections show paid games you don't own too. */
+  get itchShowUnowned(): boolean {
+    return state.itchShowUnowned;
   },
   get loaded(): boolean {
     return state.loaded;
@@ -252,6 +261,7 @@ export async function initUiSettings(): Promise<() => void> {
     state.tvWelcomed = stored.tv_welcomed === true;
     state.videoVolume = clampVolume(stored.video_volume ?? VOLUME_DEFAULT);
     state.railClosed = parseRailClosed(stored.rail_closed);
+    state.itchShowUnowned = stored.itch_show_unowned === true;
   } catch {
     // Defaults/mirror already in `state`.
   }
@@ -451,7 +461,7 @@ export function setVideoVolume(value: number): void {
  * the list. Best effort: a failed save keeps the state for the session, with
  * no notification.
  */
-export function setRailGroupClosed(id: RailGroupId, closed: boolean): void {
+export function setRailGroupClosed(id: RailFoldId, closed: boolean): void {
   if (railGroupClosed(state.railClosed, id) === closed) return;
   state.railClosed = withRailGroup(state.railClosed, id, closed);
   void (async () => {
@@ -463,7 +473,7 @@ export function setRailGroupClosed(id: RailGroupId, closed: boolean): void {
   })();
 }
 
-export function toggleRailGroup(id: RailGroupId): void {
+export function toggleRailGroup(id: RailFoldId): void {
   setRailGroupClosed(id, !railGroupClosed(state.railClosed, id));
 }
 
@@ -476,4 +486,21 @@ export function toggleRailGroup(id: RailGroupId): void {
 export function openRailGroupOf(key: string): void {
   const id = railGroupOf(key);
   if (id !== null) setRailGroupClosed(id, false);
+}
+
+/**
+ * itch.io collections' "Show games you don't own" (the desktop's toolbar
+ * checkbox, TV mode's LT): applies at once in both modes, then persists.
+ * Best effort: a failed save keeps it for the session.
+ */
+export function setItchShowUnowned(on: boolean): void {
+  if (state.itchShowUnowned === on) return;
+  state.itchShowUnowned = on;
+  void (async () => {
+    try {
+      await api.setUiSettings(payload());
+    } catch {
+      // Kept for this session.
+    }
+  })();
 }

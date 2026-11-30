@@ -40,13 +40,13 @@ Designed 2026-11-29 from the user's decisions: a third row in the itch.io group,
 - Collections can't load (red edge): **Couldn't load your collections** · "GRID couldn't reach itch.io. Check your connection and try again." · **Retry**.
 
 **A collection**
-- Header "Cozy picks · itch.io collection". Count, switch off: "4 games you can install · updated 5 min ago"; switch on: "6 games · 2 you don't own · updated 5 min ago". Chips: **3 not shown** (not a link; tooltip "Browser games (HTML5, Flash), games only for other systems, and tools, assets and books don't show. GRID lists only games it can install."), **Refresh**.
+- Header "Cozy picks · itch.io collection". Count, switch off: "4 games you can install · updated 5 min ago"; switch on: "6 games · 2 you don't own · updated 5 min ago". Chips: **3 not shown** (not a link; tooltip "Browser games (HTML5, Flash), games only for other systems, and assets, books and soundtracks don't show. GRID lists only games and tools it can install."), **Refresh**.
 - Toolbar: a checkbox **Show games you don't own** after the search field, only while a collection is open (tooltip "Paid games in this collection that you don't own. They can't install; Buy on itch.io opens their page."). Off by default. One switch for every collection, remembered.
 - Cards: an installed game is the itch.io library's card (Play, UPDATE, progress, Details). A game you own and haven't installed: **Install** (the Build picker). A free game you don't own: a green **FREE** tag and **Install** (same Build picker; Details adds "Free on itch.io · installs without buying it"); once installed it joins itch.io › Installed and loses the tag. A paid game you don't own (switch on): a dark **NOT OWNED** tag, the cover a little desaturated, the primary button **Buy on itch.io** (card notice "Opens Lumen Drift on itch.io in your browser"), no Details button; clicking elsewhere on the card does nothing.
 - Loading this collection: "Loading Cozy picks…" and blank covers; count "Loading…".
 - Only games you don't own, switch off: **No games here you can install** · "Wishlist has 3 games you don't own. Turn on Show games you don't own to see them and buy on itch.io." · **Show games you don't own** (turns the switch on).
 - Empty: **Play later is empty** · "Add games to it on itch.io. They show here after a refresh." · **Refresh**.
-- Only items that aren't games: **No games in Sound kits** · "It holds 5 items that aren't games GRID can install, like tools or assets."
+- Only items that aren't games: **No games in Sound kits** · "It holds 5 items that aren't games GRID can install, like assets or books."
 - Can't load (red edge): **Couldn't load Cozy picks** · "GRID couldn't reach itch.io. Check your connection and try again." · **Retry**.
 - Search: "No games in Cozy picks match "fox"".
 
@@ -182,3 +182,4 @@ Collections (2026-11-29; beyond the user's decisions):
 20. **The collection's "N not shown" chip is not a link** (the Settings card's Not shown row is about your owned games, not a collection's items).
 21. **Use an API key opens the itch.io card's key form in place**, with Cancel instead of "Sign in with itch.io instead"; the card's "Signed in with" row gets a **Use an API key** button for a browser sign-in, and success says "itch.io now uses your API key" · Show collections.
 22. **The prototype's itch.io account signs in with an API key** so collections show at once; "signed in with the browser" is one of its states.
+23. **Tools show in collections** (user correction, 2026-11-30): collections use the itch.io library's hide rules, so only browser games, games for other systems and pages that aren't games or tools (assets, books, soundtracks) are counted in "N not shown".

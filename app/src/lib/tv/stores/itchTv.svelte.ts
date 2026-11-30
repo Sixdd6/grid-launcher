@@ -11,7 +11,11 @@ import { itchKeyError, itchLoginErrorOf, itchSignInError, type ItchKeyError } fr
 import { connectedNotice } from '../../gamestores/notices';
 import { clearLoginError, gameStores, setLoginError } from '../../stores/gameStores.svelte';
 import { pushToast, TOAST_DURATION_MS } from '../../stores/toasts.svelte';
-import { nav, popPage, pushPage } from '../nav.svelte';
+import { nav, popPage, pushPage, rememberFocus, showTab } from '../nav.svelte';
+import { ITCH_COLS_FOLD, ITCH_COLS_KEY, ITCH_KEY_SWITCHED, ITCH_KEY_SWITCHED_TV_SUB, itchCanSwitchToKey } from '../../gamestores/itchCollections';
+import { setRailGroupClosed } from '../../stores/uiSettings.svelte';
+import { selectLibCols } from '../tabs/library/library.svelte';
+import { tvStores } from './storeState.svelte';
 import { ITCH_CANCELLED_CARD, ITCH_KEY_CARDS, ITCH_OPENING_CARD, ITCH_PORT_CARD, ITCH_WAIT, itchFailCard, type TvCard } from './itchWords';
 import TvItchPage from './TvItchPage.svelte';
 import TvItchWait from './TvItchWait.svelte';
@@ -33,6 +37,20 @@ let keyCheck = false;
 let waitSettled = false;
 /** Sign in with itch.io was pressed and the waiting page isn't up yet. */
 let starting = false;
+/** A key is replacing a browser sign-in: its `store-login` says "itch.io now uses your API key". */
+let keySwitch = false;
+
+/** The Collections row's focus key in the Library's rail. */
+const COLS_ROW = `r-${ITCH_COLS_KEY}`;
+
+/** Show (the "itch.io now uses your API key" card): Library › itch.io › Collections, its folder open. */
+export function showItchCollectionsTv(): void {
+  setRailGroupClosed('itch', false);
+  setRailGroupClosed(ITCH_COLS_FOLD, false);
+  selectLibCols(ITCH_COLS_KEY);
+  rememberFocus('tab:library', COLS_ROW);
+  void showTab('library', { again: true });
+}
 
 export const itchTv = {
   get toolWasMissing(): boolean {
@@ -145,10 +163,14 @@ export async function connectItchKey(key: string): Promise<boolean> {
   state.keyBusy = true;
   state.keyError = null;
   keyCheck = true;
+  keySwitch = itchCanSwitchToKey(gameStores.status('itch'));
+  // From the Collections note: back on Collections, which now lists the collections (designer decision 9).
+  if (keySwitch && tvStores.colsKey !== null) rememberFocus('tab:library', COLS_ROW);
   try {
     await api.itchLoginApiKey(key);
     return true;
   } catch (err) {
+    keySwitch = false;
     const why = itchLoginErrorOf(err);
     const k = itchKeyError(why.message, why.code);
     state.keyError = k;
@@ -170,6 +192,11 @@ export async function connectItchKey(key: string): Promise<boolean> {
  * quietly. A pasted key's outcome is the key page's.
  */
 export function itchLoginEvent(e: StoreLoginEvent, wasExpired: boolean): void {
+  if (e.outcome === 'connected' && keySwitch && e.via === 'api_key') {
+    keySwitch = false;
+    show({ text: ITCH_KEY_SWITCHED, sub: ITCH_KEY_SWITCHED_TV_SUB }, { label: 'Show', run: showItchCollectionsTv });
+    return;
+  }
   if (e.outcome === 'connected') {
     void settleWait();
     const c = connectedNotice('itch', e.username, wasExpired);
@@ -197,4 +224,5 @@ export function resetItchTvForTest(): void {
   keyCheck = false;
   waitSettled = false;
   starting = false;
+  keySwitch = false;
 }

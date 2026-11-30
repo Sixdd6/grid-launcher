@@ -586,6 +586,7 @@ pub fn normalize_ui_settings(settings: UiSettings) -> UiSettings {
         tv_welcomed: settings.tv_welcomed,
         video_volume: settings.video_volume.min(MAX_VIDEO_VOLUME),
         rail_closed: normalize_rail_closed(settings.rail_closed),
+        itch_show_unowned: settings.itch_show_unowned,
         tv_assignments: settings
             .tv_assignments
             .into_iter()
@@ -3513,6 +3514,7 @@ mod ui_settings_tests {
                 tv_welcomed: false,
                 video_volume: 50,
                 rail_closed: Vec::new(),
+                itch_show_unowned: false,
                 tv_assignments: BTreeMap::new(),
             }
         );

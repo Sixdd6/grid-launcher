@@ -1,13 +1,16 @@
-<script lang="ts">
+<script lang="ts" generics="A extends string">
   // What replaces a store view's grid (GameStores README, "States in place
   // of the grid"; prototype `stState` and the loading skeleton): a panel
   // with the store's mark, a title, one line and its action, or "Loading
   // your GOG games…" over skeleton covers.
   import type { StoreSource } from '../../api';
-  import type { PanelAct, StorePanel } from '../view';
+  import type { StorePanel } from '../view';
   import StoreMark from './StoreMark.svelte';
 
-  let { panel, source, onAct }: { panel: StorePanel; source: StoreSource; onAct: (act: PanelAct) => void } = $props();
+  /** A store view's panel, or another view's in the same shape (itch.io's collections). */
+  type Panel = Omit<StorePanel, 'actions'> & { actions: { label: string; act: A; primary: boolean; disabled?: boolean }[] };
+
+  let { panel, source, onAct }: { panel: Panel; source: StoreSource; onAct: (act: A) => void } = $props();
 </script>
 
 {#if panel.kind === 'loading'}

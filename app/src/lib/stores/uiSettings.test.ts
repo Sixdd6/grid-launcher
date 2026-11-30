@@ -348,6 +348,7 @@ describe('background blur', () => {
       tv_welcomed: false,
       video_volume: 50,
       rail_closed: [],
+      itch_show_unowned: false,
     });
   });
 
@@ -680,5 +681,43 @@ describe('the Library rail’s closed groups (rail_closed)', () => {
     await Promise.resolve();
     expect(setUiSettings).toHaveBeenCalledTimes(1);
     expect(store.uiSettings.railGroupClosed('epic')).toBe(true);
+  });
+});
+
+describe('itch.io collections’ Show games you don’t own (itch_show_unowned)', () => {
+  async function loadStore(stored: Record<string, unknown>) {
+    vi.resetModules();
+    vi.stubGlobal('localStorage', fakeStorage());
+    vi.stubGlobal('document', { documentElement: { dataset: {} } });
+    vi.stubGlobal('window', { matchMedia: () => fakeMedia(false) });
+    const setUiSettings = vi.fn(() => Promise.resolve());
+    vi.doMock('../api', () => ({
+      api: {
+        getUiSettings: () =>
+          Promise.resolve({ theme: 'system', background_fade: 25, background_blur: 2, card_size_library: 'medium', card_size_server: 'medium', ...stored }),
+        setUiSettings,
+      },
+    }));
+    const store = await import('./uiSettings.svelte');
+    await store.initUiSettings();
+    return { store, setUiSettings };
+  }
+
+  it('is off by default, reads the stored value, and a change persists it with the rest', async () => {
+    expect((await loadStore({})).store.uiSettings.itchShowUnowned).toBe(false);
+    expect((await loadStore({ itch_show_unowned: 'yes' })).store.uiSettings.itchShowUnowned).toBe(false);
+    const { store, setUiSettings } = await loadStore({ itch_show_unowned: true, background_fade: 25 });
+    expect(store.uiSettings.itchShowUnowned).toBe(true);
+    store.setItchShowUnowned(false);
+    expect(store.uiSettings.itchShowUnowned).toBe(false);
+    expect(setUiSettings).toHaveBeenLastCalledWith(expect.objectContaining({ itch_show_unowned: false, background_fade: 25 }));
+  });
+
+  it('folds itch.io’s Collections in the shared rail_closed list', async () => {
+    const { store, setUiSettings } = await loadStore({ rail_closed: ['gog'] });
+    expect(store.uiSettings.railGroupClosed('itch:collections')).toBe(false);
+    store.toggleRailGroup('itch:collections');
+    expect(store.uiSettings.railGroupClosed('itch:collections')).toBe(true);
+    expect(setUiSettings).toHaveBeenLastCalledWith(expect.objectContaining({ rail_closed: ['gog', 'itch:collections'] }));
   });
 });

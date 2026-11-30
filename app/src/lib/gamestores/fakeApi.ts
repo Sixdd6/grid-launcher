@@ -600,6 +600,8 @@ export class FakeStores {
   games: StoreGame[] = [...SEEDS.map(game), ...EPIC_SEEDS.map(game), ...AMAZON_SEEDS.map(game), ...STEAM_SEEDS.map(game), ...ITCH_SEEDS.map(game)];
   /** itch.io collection games the owned list doesn't have (one joins `games` when it installs). */
   itchCollectionExtras: StoreGame[] = ITCH_COLLECTION_SEEDS.map(game);
+  /** The itch.io pages GRID asked to open (Buy on itch.io, Open itch.io). */
+  itchOpenedPages: string[] = [];
   /** The next itch.io browser sign-in's and pasted key's outcomes. */
   nextItchLogin: FakeItchLogin = 'ok';
   nextItchKey: FakeItchKey = 'ok';
@@ -1083,6 +1085,10 @@ export class FakeStores {
         return this.itchCollections();
       case 'itch_collection_games':
         return this.itchCollectionGames(Number(args.collectionId));
+      case 'itch_open_page':
+        // The dev fake opens nothing: it records the page.
+        this.itchOpenedPages.push(String(args.url ?? ''));
+        return null;
       case 'store_disconnect':
         if (source === 'steam' && status.steam) {
           // GRID forgets the SteamID64 and the key; Steam's games leave the Library.

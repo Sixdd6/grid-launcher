@@ -1248,6 +1248,43 @@ pub async fn itch_collection_games(
     itch.collection_games(collection_id, fresh).await
 }
 
+/// Whether `url` is an itch.io page GRID may open: `https://itch.io/…` or
+/// `https://<creator>.itch.io/…`, with no user info or port. A collection
+/// game's `store_url` and itch.io's own collections page pass; anything else
+/// is refused, so the frontend can't open an arbitrary address.
+pub fn is_itch_page_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() || host.contains(['@', ':', '\\']) {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    host == "itch.io"
+        || host.strip_suffix(".itch.io").is_some_and(|sub| {
+            !sub.is_empty() && sub.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// Opens an itch.io page in the system browser: a collection game's page
+/// (Buy on itch.io) or itch.io's collections page (Open itch.io). Only
+/// itch.io addresses ([`is_itch_page_url`]); the URL is never logged. An e2e
+/// build that records opened URLs takes any http(s) address (the mock
+/// itch.io's pages).
+#[tauri::command]
+pub fn itch_open_page(app: AppHandle, url: String) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    let recording = std::env::var_os(E2E_OPENED_URLS_ENV).is_some_and(|f| !f.is_empty())
+        && (url.starts_with("http://") || url.starts_with("https://"));
+    #[cfg(not(feature = "e2e"))]
+    let recording = false;
+    if !recording && !is_itch_page_url(&url) {
+        return Err("GRID opens only itch.io pages here.".to_string());
+    }
+    open_in_browser(&app, &url)
+}
+
 // --- Steam (Settings › Stores › Steam, and Steam's own links) ----------------
 
 /// Tests a SteamID64 and a key (`key: None` tests the saved key) with one
@@ -1472,6 +1509,23 @@ pub async fn remove_store_from_drive(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_itch_io_pages_open() {
+        use super::is_itch_page_url as ok;
+        assert!(ok("https://itch.io/my-collections"));
+        assert!(ok("https://frog.itch.io/g30"));
+        assert!(ok("https://Night-Keeper.itch.io/lighthouse-static?x=1"));
+        assert!(!ok("http://frog.itch.io/g30"));
+        assert!(!ok("https://evil.example/frog.itch.io"));
+        assert!(!ok("https://frog.itch.io.evil.example/"));
+        assert!(!ok("https://user@frog.itch.io/"));
+        assert!(!ok("https://frog.itch.io:8080/"));
+        assert!(!ok("https://.itch.io/"));
+        assert!(!ok("https://a.b.itch.io/"));
+        assert!(!ok("javascript:alert(1)"));
+        assert!(!ok(""));
+    }
+
     use super::*;
 
     #[test]

@@ -952,7 +952,14 @@ existed; a Disconnect or a 401 no longer leaves the shell.
   refuses web images) and the rest; `desktop/` holds the desktop's store dialogs, mounted
   once by `StoreLayer.svelte`, which also shows `store-notice` and sign-in cards while
   the desktop shell is up. `lib/stores/gameStores.svelte.ts` owns the store status and
-  libraries for either shell. `lib/settings/StoresPage.svelte` is Settings › Stores;
+  libraries for either shell. itch.io's Collections: `gamestores/itchCollections.ts` is
+  the pure half (rail keys `store:itch:collections` / `store:itch:collection:<id>`, the
+  rows, overview tiles, a collection's states and words for both modes),
+  `lib/stores/itchCollections.svelte.ts` loads the list and each collection's games and
+  reloads them on store activity; the "show games you don't own" switch is
+  `[ui] itch_show_unowned` and the Collections fold is `itch:collections` in
+  `rail_closed`. Buy on itch.io goes through `itch_open_page`, which opens only itch.io
+  addresses. `lib/settings/StoresPage.svelte` is Settings › Stores;
   it is Settings › Game stores, with its cards in `STOREFRONT_ORDER` and
   the RomM card in `lib/settings/RommCard.svelte` (pure half `rommCard.ts`). **Removed:**
   `lib/settings/ConnectionPage.svelte` with `connection.ts` (Settings › Connection);

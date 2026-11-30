@@ -10,6 +10,12 @@ import { STORE_ORDER, storeName } from '../gamestores/marks';
 /** A group's id in `rail_closed`: `drives`, a store, or `romm`. */
 export type RailGroupId = 'drives' | StoreSource | 'romm';
 
+/**
+ * A fold in `rail_closed`: a group, or a row that folds rows nested under it
+ * (itch.io's Collections, `itch:collections`).
+ */
+export type RailFoldId = RailGroupId | 'itch:collections';
+
 /** Every group GRID draws, in rail order: Backup drives, then the storefronts by name. */
 export const RAIL_GROUP_IDS: readonly RailGroupId[] = ['drives', 'amazon', 'epic', 'gog', 'itch', 'romm', 'steam'];
 
@@ -36,12 +42,12 @@ export function parseRailClosed(raw: unknown): string[] {
 }
 
 /** Whether a group is closed. Not listed (never seen, a fresh profile) is open. */
-export function railGroupClosed(closed: readonly string[], id: RailGroupId): boolean {
+export function railGroupClosed(closed: readonly string[], id: RailFoldId): boolean {
   return closed.includes(id);
 }
 
 /** The list with `id` closed or open; every other id, known or not, stays. */
-export function withRailGroup(closed: readonly string[], id: RailGroupId, isClosed: boolean): string[] {
+export function withRailGroup(closed: readonly string[], id: RailFoldId, isClosed: boolean): string[] {
   const rest = closed.filter((x) => x !== id);
   return isClosed ? [...rest, id] : rest;
 }

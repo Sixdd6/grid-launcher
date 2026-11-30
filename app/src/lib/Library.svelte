@@ -67,7 +67,7 @@
   import { LIBRARY_SORTS, normalizeSort, sortGames, sortLabel, titleContains, type LibrarySort } from './library/sort';
   import { cloudPlatformSet } from './cards/badges';
   import { CARD_SIZES, cardSizeLabel, type CardSize } from './cards/size';
-  import { setCardSize, toggleRailGroup, uiSettings } from './stores/uiSettings.svelte';
+  import { setCardSize, setItchShowUnowned, setRailGroupClosed, toggleRailGroup, uiSettings } from './stores/uiSettings.svelte';
   import { fromDriveGame, fromInstalled, type DetailsSubject } from './details/subject';
   import type { CloudMode } from './details/cloud';
   import GameCard from './GameCard.svelte';
@@ -115,6 +115,30 @@
   } from './gamestores/desktop/ui.svelte';
   import { navigation } from './stores/navigation.svelte';
   import { refusedNotice } from './gamestores/notices';
+  import type { ItchCollectionGame } from './api';
+  import {
+    colGameMatches,
+    colTag,
+    ITCH_BUY,
+    ITCH_COLS_FOLD,
+    ITCH_COLS_KEY,
+    ITCH_MY_COLLECTIONS_URL,
+    ITCH_UNOWNED_SWITCH,
+    itchColLoading,
+    itchColNoMatch,
+    itchColPanel,
+    itchColsChevronLabel,
+    itchColsFallback,
+    itchColsRail,
+    itchColView,
+    parseItchColKey,
+    type ItchColAct,
+    type ItchColsRail,
+  } from './gamestores/itchCollections';
+  import { ensureItchCollections, itchCols, refreshItchCollection, refreshItchCollections } from './stores/itchCollections.svelte';
+  import ItchCollectionsHeader from './gamestores/desktop/ItchCollectionsHeader.svelte';
+  import ItchCollectionsOverview from './gamestores/desktop/ItchCollectionsOverview.svelte';
+  import { buyOnItch, openItchKeyForm, openItchPage } from './gamestores/desktop/ui.svelte';
 
   let { active }: { active: boolean } = $props();
 
@@ -197,6 +221,22 @@
   );
   let rommRowByKey = $derived(new Map<string, RommRailRow>((rommGroup?.rows ?? []).map((r) => [r.key, r])));
 
+  // itch.io › Collections (ItchStore README § Collections): a third row in
+  // the itch.io group while itch.io is connected, the collections nested
+  // under it. The collections load once itch.io shows connected.
+  let itchStatus = $derived(gameStores.status('itch'));
+  $effect(() => {
+    void itchStatus?.connection;
+    void itchStatus?.itch?.signed_in_with;
+    untrack(() => ensureItchCollections());
+  });
+  let showUnowned = $derived(uiSettings.itchShowUnowned);
+  let colsOpen = $derived(!uiSettings.railGroupClosed(ITCH_COLS_FOLD));
+  let colsRail = $derived(itchColsRail(itchStatus, itchCols.state, showUnowned, colsOpen, librarySelection.key));
+  /** The Collections row and the collections, by key (every known one: the selection may sit on one while the list reloads). */
+  type ColRow = ItchColsRail['row'] | ItchColsRail['nested'][number];
+  let colRows = $derived(new Map<string, ColRow>(colsRail ? [[colsRail.row.key, colsRail.row], ...colsRail.nested.map((n): [string, ColRow] => [n.key, n])] : []));
+
   let entries = $derived([
     ...topRailEntries(romRows, updateRomIds, nowSeconds, drives.withPack).map((e) =>
       e.key === 'all' || e.key === 'recent' || e.key === 'updates' ? { ...e, count: e.count + storeMix[e.key] } : e,
@@ -205,9 +245,14 @@
     ...storefrontRailEntries<RailEntry>([
       ...storeGroups.map((g) => ({
         source: g.source,
-        entries: g.rows.map(
-          (r): RailEntry => ({ key: r.key, testId: r.testId, label: r.label, count: r.count.kind === 'number' ? r.count.n : 0 }),
-        ),
+        entries: [
+          ...g.rows.map((r): RailEntry => ({ key: r.key, testId: r.testId, label: r.label, count: r.count.kind === 'number' ? r.count.n : 0 })),
+          ...(g.source === 'itch' && colsRail
+            ? [colsRail.row, ...colsRail.nested].map(
+                (r): RailEntry => ({ key: r.key as RailKey, testId: r.testId, label: r.label, count: r.count?.kind === 'number' ? r.count.n : 0 }),
+              )
+            : []),
+        ],
       })),
       ...(rommGroup === null
         ? []
@@ -226,6 +271,8 @@
   let selectedKey = $derived.by((): RailKey => {
     const key = librarySelection.key;
     if (key.startsWith('platform:') && rommConnected && !platformsLoaded) return key;
+    // An itch.io collection that can't show falls back to Collections, or to itch.io › Installed.
+    if (parseItchColKey(key) !== null) return (gameStores.loaded ? itchColsFallback(key, itchStatus, itchCols.state) : key) as RailKey;
     return rommSelectionFallback(key, rommGroup) as RailKey;
   });
   let selected = $derived(entryForKey(entries, selectedKey));
@@ -246,6 +293,19 @@
   /** A backup store's Installed (GOG › Installed) is the one store view with Select (GOG backups); Epic Games has none. */
   let storeSelectable = $derived(storeSel !== null && canBackup(storeSel.source) && storeSel.part === 'installed' && storeAll.length > 0);
   let storePicks = $state<string[]>([]);
+
+  // Library › itch.io › Collections, or one collection.
+  let colView = $derived(parseItchColKey(selected.key));
+  let colSel = $derived(colView?.kind === 'one' ? (itchCols.state.collections.find((c) => c.id === colView.id) ?? null) : null);
+  let colGames = $derived(colSel ? itchCols.games(colSel.id) : undefined);
+  let colGrid = $derived(colSel ? itchColView(colSel, colGames, showUnowned, (g) => colGameMatches(g, search)) : null);
+  let colPanel = $derived(colGrid ? itchColPanel(colGrid, colGames, 'desktop') : null);
+  /** The grid's games, in the Library's sort (the owned library's record when it has one). */
+  let colList = $derived.by((): ItchCollectionGame[] => {
+    if (!colGrid) return [];
+    const byKey = new Map(colGrid.shown.map((e) => [e.game.key, e]));
+    return sortStoreView(colGrid.shown.map((e) => gameStores.game(e.game.key) ?? e.game), sort, installed.list).flatMap((g) => byKey.get(g.key) ?? []);
+  });
 
   let rows = $derived(
     sortGames(
@@ -316,7 +376,9 @@
   });
 
   /** The cards on screen, whichever grid: the empty state and the focus clamp read it. */
-  let gridCount = $derived(driveKey !== null ? driveItems.length : storeSel !== null ? storeList.length : items.length);
+  let gridCount = $derived(
+    driveKey !== null ? driveItems.length : storeSel !== null ? storeList.length : colView !== null ? colList.length : items.length,
+  );
 
   // Select mode (GameBackups README): on installed games it backs them up;
   // on a drive it installs or removes them. Changing the rail leaves it.
@@ -402,6 +464,38 @@
     else openStoreDetails(game.key);
   }
 
+  /** A collection's or the overview's panel action, and its Refresh. */
+  function colAct(act: ItchColAct) {
+    switch (act) {
+      case 'refresh':
+      case 'retry':
+        if (colSel) void refreshItchCollection(colSel.id);
+        else void refreshItchCollections();
+        return;
+      case 'use_key':
+        openItchKeyForm();
+        return;
+      case 'open_itch':
+        void openItchPage(ITCH_MY_COLLECTIONS_URL);
+        return;
+      case 'show_unowned':
+        setItchShowUnowned(true);
+        return;
+    }
+  }
+
+  /** A tile opens its collection, with the list under Collections open. */
+  function openCollection(key: string) {
+    setRailGroupClosed(ITCH_COLS_FOLD, false);
+    onRailSelect(key as RailKey);
+  }
+
+  /** A collection card's main button: Buy on itch.io for a game you don't own, else the store cover's. */
+  function colPrimary(e: ItchCollectionGame) {
+    if (!e.installable) buyOnItch(e.game.title, e.store_url);
+    else storePrimary(gameStores.game(e.game.key) ?? e.game);
+  }
+
   function openDriveStoreDetails(g: DriveStoreGame) {
     if (drive === null) return;
     openStoreDetails(g.key, 'overview', { key: drive.key, name: drive.pack?.name ?? drive.label, label: drive.label, game: g });
@@ -428,6 +522,8 @@
 
   function onRailSelect(key: RailKey) {
     if (key !== librarySelection.key) leaveSelectMode();
+    // Collections' name selects the overview and opens the list if it was folded.
+    if (key === ITCH_COLS_KEY && colsRail?.row.chevron) setRailGroupClosed(ITCH_COLS_FOLD, false);
     // A row's own click (its group is open) or a jump from the view (Open
     // Available), which opens a closed group.
     jumpToRail(key);
@@ -570,6 +666,20 @@
       icon: entry.key.startsWith('drive:') ? 'drive' : undefined,
       title: entry.title,
     };
+    const col = colRows.get(entry.key);
+    if (col !== undefined) {
+      const c = col.count;
+      const counted = { ...base, countTestId: col.countTestId, count: c?.kind === 'number' ? c.n : undefined, countKind: c?.kind ?? undefined };
+      if ('chevron' in col) {
+        return {
+          ...counted,
+          selected: col.selected,
+          holds: col.holds,
+          fold: col.chevron ? { open: col.open, label: itchColsChevronLabel(col.open) } : 'none',
+        };
+      }
+      return { ...counted, nested: true };
+    }
     if (entry.key.startsWith('store:')) return { ...base, countKind: storeCounts.get(entry.key) ?? 'number' };
     const r = rommRowByKey.get(entry.key);
     // A RomM row's count is RomM's own; Discover has none.
@@ -581,8 +691,10 @@
    *  drives, a store, or RomM, open or closed by the one shared list. */
   function railGroup(id: RailGroupId, rows: RailEntry[]): RailPaneGroup<RailKey> {
     const closed = uiSettings.railGroupClosed(id);
-    const drawn = rows.map(railRow);
-    const held = closed ? drawn.find((r) => r.selected) : undefined;
+    const all = rows.map(railRow);
+    const held = closed ? all.find((r) => r.selected) : undefined;
+    // itch.io's collections are drawn only while Collections lists them and is open.
+    const drawn = id === 'itch' && !(colsRail?.row.chevron && colsRail.row.open) ? all.filter((r) => !r.nested) : all;
     let mark: { mono: string; hue: string } | undefined;
     let flag: RailPaneGroup['flag'] = null;
     let installed: number | null = null;
@@ -904,6 +1016,7 @@
     ariaLabel="Library filters"
     onSelect={onRailSelect}
     onToggle={(id) => toggleRailGroup(id as RailGroupId)}
+    onFold={() => toggleRailGroup(ITCH_COLS_FOLD)}
   />
 
   {#if rommScreen !== null && rommScreen.kind === 'emulators'}
@@ -937,6 +1050,16 @@
             backupDisabled={backup.disabled}
             backupReason={backup.reason}
             onBackupAll={backUpRommInstalled}
+          />
+        {:else if colView !== null}
+          <!-- ItchStore README § Collections: "itch.io · Collections" or "Cozy picks · itch.io collection". -->
+          <ItchCollectionsHeader
+            state={itchCols.state}
+            collection={colSel}
+            grid={colGrid}
+            {showUnowned}
+            now={nowSeconds}
+            onRefresh={() => colAct('refresh')}
           />
         {:else if storeSel !== null && storeStatus !== null}
           <!-- GameStores README: "GOG · Installed", its count line, chips and actions. -->
@@ -974,12 +1097,24 @@
             data-testid="library-search"
             class="search"
             type="search"
-            placeholder={storeSel !== null ? 'Search by title' : librarySearchPlaceholder(folded, selected.key, selected.label)}
+            placeholder={storeSel !== null || colView !== null ? 'Search by title' : librarySearchPlaceholder(folded, selected.key, selected.label)}
             aria-label={drive !== null ? 'Search games on this drive' : 'Search installed games'}
             bind:this={searchEl}
             bind:value={search}
             onkeydown={onSearchKey}
           />
+          {#if colView?.kind === 'one'}
+            <!-- ItchStore README § Collections: one switch for every collection, remembered. -->
+            <label class="check unowned" title={ITCH_UNOWNED_SWITCH.title}>
+              <input
+                type="checkbox"
+                data-testid="itch-show-unowned"
+                checked={showUnowned}
+                onchange={(e) => setItchShowUnowned((e.currentTarget as HTMLInputElement).checked)}
+              />
+              {ITCH_UNOWNED_SWITCH.label}
+            </label>
+          {/if}
           <label class="control">
             <span>Sort</span>
             {#if driveKey !== null}
@@ -1005,7 +1140,7 @@
             </select>
           </label>
           <!-- Select: every RomM view; of the store views, GOG › Installed only (GOG backups). -->
-          {#if storeSel === null || storeSelectable}
+          {#if (storeSel === null && colView === null) || storeSelectable}
             <button
               data-testid="library-select"
               class="select-btn"
@@ -1060,6 +1195,52 @@
         primaryTitle={primary.title}
         storeTag={mixedTag ? { name: mark.name, mono: mark.mono, hue: mark.hue } : null}
         showCloud={showCoverCloud(game)}
+        faded={coverFaded(game)}
+      />
+    {/snippet}
+
+    {#snippet colCard(e: ItchCollectionGame, i: number, rect: Rect)}
+      <!-- ItchStore README § Collections › Cards: an installed or owned game is
+           the itch.io library's card; FREE adds its tag; a paid game you don't
+           own is NOT OWNED, a little desaturated, with only Buy on itch.io. -->
+      {@const game = gameStores.game(e.game.key) ?? e.game}
+      {@const job = liveJobFor(downloads.entries, game.key)}
+      {@const tag = colTag(e, game, job)}
+      {@const unowned = !e.installable}
+      {@const primary = unowned ? { label: ITCH_BUY, disabled: false, title: undefined } : coverPrimary(game, itchStatus, job)}
+      <GameCard
+        testId={`library-store-card-${game.key.replace(':', '-')}`}
+        index={i}
+        badgeId={game.key.replace(':', '-')}
+        title={game.title}
+        platform={storeName(game.source)}
+        cover={coverPair(null, game.cover || null)}
+        installed={game.installed}
+        updateLabel={null}
+        cloudPlatforms={new Set<string>()}
+        labels={uiSettings.cardLabels}
+        {rect}
+        showPlatform={false}
+        focused={i === focusIndex && inputMode.directional}
+        selecting={false}
+        onOpen={() => {
+          focusIndex = i;
+          // A game you don't own has no Details: a click on its card does nothing (designer decision 18).
+          if (!unowned) openStoreDetails(game.key);
+        }}
+        onPrimary={() => colPrimary(e)}
+        onCloud={() => {}}
+        onHoverStart={() => {}}
+        onHoverEnd={hover.end}
+        extraTags={[...(tag ? [{ text: tag, tone: tag === 'FREE' ? ('free' as const) : ('notowned' as const) }] : []), ...coverTags(game, job)]}
+        progress={coverProgress(job)}
+        progressTone={coverProgressTone(job)}
+        primaryLabel={primary.label}
+        primaryDisabled={primary.disabled ?? false}
+        primaryTitle={primary.title}
+        showCloud={false}
+        showDetails={!unowned}
+        dim={unowned}
         faded={coverFaded(game)}
       />
     {/snippet}
@@ -1167,6 +1348,34 @@
                 showCloud={false}
               />
             {/if}
+          {/snippet}
+        </CardGrid>
+      {/if}
+    {:else if colView?.kind === 'all'}
+      <ItchCollectionsOverview state={itchCols.state} {showUnowned} onOpen={openCollection} onAct={colAct} />
+    {:else if colView !== null}
+      {#if colGrid === null}
+        <!-- The collection is no longer listed: the selection falls back to Collections. -->
+      {:else if colGrid.state === 'loading'}
+        <StorePanel panel={{ kind: 'loading', tone: '', title: itchColLoading(colGrid.title), body: '', actions: [], testId: 'itch-collection-loading' }} source="itch" onAct={() => {}} />
+      {:else if colPanel !== null}
+        <StorePanel panel={{ ...colPanel, kind: 'panel' }} source="itch" onAct={colAct} />
+      {:else if colList.length === 0}
+        <p data-testid="library-empty" class="empty panel">{itchColNoMatch(colGrid.title, search)}</p>
+      {:else}
+        <CardGrid
+          bind:this={grid}
+          gridId="library-grid"
+          labels={uiSettings.cardLabels}
+          display={uiSettings.cardDisplay}
+          cover={(e) => coverPair(null, e.game.cover || null)}
+          size={uiSettings.cardSizeLibrary}
+          items={colList}
+          key={(e) => e.game.key}
+          selecting={false}
+        >
+          {#snippet card(e, i, rect)}
+            {@render colCard(e, i, rect)}
           {/snippet}
         </CardGrid>
       {/if}
@@ -1497,6 +1706,18 @@
   .bar-error {
     font-size: 12px;
     color: var(--danger);
+  }
+
+  /* ItchStore prototype `.g-toolbar .it-unowned`. */
+  .check.unowned {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    font-size: 12px;
+    color: var(--text-h);
+    white-space: nowrap;
+    cursor: pointer;
   }
 
   .control select {

@@ -27,6 +27,9 @@
     testId = undefined,
     onA = undefined,
     onX = undefined,
+    ownTag = null,
+    dim = false,
+    al = 'Details',
   }: {
     k: string;
     game: StoreGame;
@@ -44,6 +47,12 @@
     /** Not set: the cover isn't focusable (the game page's own cover). */
     onA?: () => void;
     onX?: () => void;
+    /** itch.io collections: FREE or NOT OWNED, in place of the cover's own tag (TVItchStore README § Collections). */
+    ownTag?: 'FREE' | 'NOT OWNED' | null;
+    /** Desaturated: a collection game you don't own. */
+    dim?: boolean;
+    /** A's hint ("Buy on itch.io" for a game you don't own). */
+    al?: string;
   } = $props();
 
   let tag = $derived(tvCoverTag(game, job));
@@ -55,7 +64,8 @@
   <span class="cv-art">
     <span class="cv-img"><TvStoreArt url={game.cover} alt={game.title} placeholder={game.title} /></span>
     {#if picked}<span class="pick" aria-label="Selected"><TvIcon name="check" px={16} /></span>{/if}
-    {#if tag}<span class={`tag ${tag.cls}`} data-testid="tv-store-cover-tag">{tag.text}</span>{/if}
+    {#if ownTag}<span class="tag {ownTag === 'FREE' ? 'tfree' : 'tnot'}" data-testid="tv-store-cover-tag">{ownTag}</span>
+    {:else if tag}<span class={`tag ${tag.cls}`} data-testid="tv-store-cover-tag">{tag.text}</span>{/if}
     {#if game.installed}<i class="idot" aria-label="Installed"></i>{/if}
     {#if mixed}<span class="tag sst"><TvStoreMark source={game.source} />{storeName(game.source)}</span>{/if}
     {#if jt}<span class="tag q" data-testid="tv-store-cover-job">{jt.text}</span><span class="sprog" class:managed={coverProgressTone(job) === 'managed'} data-testid="tv-store-cover-bar"><b style={`width:${jt.pct}%`}></b></span>{/if}
@@ -68,8 +78,9 @@
     class="cv"
     class:sns={game.not_supported !== ''}
     class:pk={picked}
+    class:tit-un={dim}
     data-k={k}
-    data-al="Details"
+    data-al={al}
     data-xl={quick ?? undefined}
     data-cover
     data-sel={sel}
