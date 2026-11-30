@@ -851,8 +851,8 @@
   .rc-gnote { margin: 2px 0 0; }
   .rc-noown { grid-column: 1 / -1; margin: var(--gutter) 0 0; padding: 10px 12px; color: var(--text-muted); font-size: 13px; }
   .rc-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gutter); margin-top: 10px; }
-  .rc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-  .rc-tile:hover { border-color: var(--line-strong); background: var(--field); }
+  .rc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .rc-tile:hover { border-color: var(--line-strong); background: linear-gradient(var(--field), var(--field)), var(--panel); }
   .rc-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .rc-tile b { display: flex; align-items: center; gap: 5px; color: var(--text-h); font-size: 14px; }
   .rc-tile .note { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }

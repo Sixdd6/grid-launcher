@@ -16,6 +16,7 @@ A proposal: GOG (with GOG offline installers), Epic Games, Amazon Games and Stea
 - **Settings › Stores**, **Downloads** and the notification cards show every store event; the Steam card's dashed button picks what the next Test returns.
 - **GOG backups (2026-11-13):** GOG › Installed › **Select** (or **Backup all 3…**, or Details › Backup to drive…), pick Ashen Tide (installed copy) and Brightwater (installer files), then Backup to drive…. The dialog's dashed button moves Brightwater's installer away. Library › Couch kit shows two GOG games after its RomM games (Marrowind Keep as installer files, Paper Lanterns as an installed copy); Install restores them. Lanternfall while playing and Copper Saints while installing show the refusals.
 - **RomM games with a GOG installer in their archive (2026-11-13):** Server › Windows: Install **Grey Meridian** (runs silently), **Foxglove** (falls back to its setup window), **Ashgrove** (DLC for the installed Harbor Lights), **Iron Lullaby** (unrecognised installer) and **Low Tide Radio** (DLC for Pale Summit, which isn't installed); Server › Linux: **Paper Orbit** (.sh). Follow them in Downloads.
+- **Collections: Steam and GOG (2026-11-30):** open the **ItchStore** card (it holds every store; this card has no folding rail). Library › Steam › **Collections** and Library › GOG › **Collections**, and the rows nested under them. The dashed **Prototype** select in a Collections overview's header switches its states; on Hidden games it adds "no hidden games". Details are in the Collections section below.
 
 ## Library
 
@@ -140,6 +141,58 @@ This replaces "store games are not backed up" for GOG. GOG games that are not fr
 - **Restoring:** from installer files, "Copying the installer from SAMSUNG T7 60%", then "Running the installer · 40%", done "Installed from SAMSUNG T7 · ran its installer · saves restored". From an installed copy, "Copying from SAMSUNG T7 45%", done "Copied from SAMSUNG T7 · saves restored". No network or GOG login is needed. The game then appears in GOG › Installed (an installer restore also says "Installed from an offline installer"); signed in to GOG, it gets updates and cloud saves as usual.
 
 
+## Collections: Steam and GOG (2026-11-30)
+
+Designed from the user's decisions of 2026-11-30: the same structure as itch.io's Collections (`ItchStore/README.md`) and RomM's (`RommStorefront/README.md`), so every store feels the same. The prototype lives in the **ItchStore** card, the newest card, which has every store and the folding rail; source `docs/design/prototype/store_col.js` and `store_col.css`. TV mode: `TVStores/README.md`.
+
+**Where the collections come from**
+- **Steam:** the Steam client's own collections file on this computer, for the Steam account GRID uses. A collection has a name and a list of games; no cover, no description. Kinds: your own collections (Steam ROM Manager's too), **Favorites** (Steam's star), **Hidden** and **dynamic** collections (Steam fills them from filters). GRID shows a dynamic collection only when it can fill it from what it knows (installed and played state, app type, store data such as genres and features); one it can't fill is left out, with no note. The file changes when Steam syncs; it is local, so there is no network failure.
+- **GOG:** the tags you set on GOG.com (up to 50; the defaults are FAVORITE, BACKLOG, NEXT TO PLAY, COMPLETED, and you can rename them), and the games you hid on GOG.com. GOG Galaxy 2.0's own tags live in the Galaxy app and can't be read; GRID says so in one line.
+- **Members** are only games GRID already lists for that store (games you own). They install and play exactly as in the store's Installed and Available views. There is no "games you don't own" switch.
+
+**Rail**
+- The Steam and GOG groups read **Installed**, **Available**, **Collections**. The Collections row has its own small chevron at its left; the chevron folds the rows nested under it, the row's name opens the overview (and opens the list if it was folded). Folded or open is remembered with the groups' folds (`grid.railClosed`, ids `steam:collections` and `gog:collections`, shared with TV mode); never seen, it is open.
+- Nested rows (indented one step further than Installed, each with its game count):
+  - Steam: **Favorites** (small star), then your collections and the dynamic ones A-Z (a dynamic one wears a small funnel after its name), then a hairline, then **Hidden games** (small eye-off mark).
+  - GOG: the tags A-Z, spelled exactly as GOG.com has them (BACKLOG, co-op, COMPLETED, FAVORITE, NEXT TO PLAY), then a hairline, then **Hidden games**.
+- **Hidden games** shows only while at least one game is hidden. A refresh that empties it while you're on it leaves the row until you go elsewhere.
+- Counts: Collections counts collections (not Hidden games); each nested row counts the games its grid shows.
+- Folded while a collection is open, the Collections row wears the selected fill and its tooltip says "Showing Collections › Cozy evenings" (the closed-group "holds" pattern).
+- The Collections row shows while the store can list your games: connected, with Available not blocked by a key or store-tool problem. While Available loads its owned games, or while the collections load: a spinner in place of the count, no chevron, no nested rows. Can't load, Steam not installed, or Steam never signed in here: "!" in place of the count.
+
+**Overview (Library › Steam › Collections, Library › GOG › Collections)**
+- Header "Steam · Collections" / "GOG · Collections". Count: "7 collections · 2 hidden games" (Steam); "5 collections · 1 hidden game · updated 5 min ago" (GOG: a network read, so it says when). **Refresh**. No Sort, no Select. Search filters the tiles by name.
+- One tile per collection, on the panel floor (`var(--panel)`, readable over background art, light and dark): a strip of the first four games' covers (an empty collection shows the store's mark), the name (Favorites with its star), and "3 games · 2 installed" ("No games" when empty), plus "· 2 not shown" when some members aren't listed. A dynamic tile starts its line with the funnel and **Dynamic** and adds "Steam fills it from its filters." A tile opens its collection.
+- **Hidden games** is the last tile, set apart by a hairline above it, with "Hidden in Steam. Shown only here." / "Hidden on GOG.com. Shown only here." Its strip is a little desaturated.
+- GOG adds one muted line under the tiles, on a panel: "GRID shows the tags you set on GOG.com. GOG Galaxy's tags stay in the Galaxy app."
+- **Loading:** Steam "Reading your Steam collections…", GOG "Loading your GOG.com tags…", three blank tiles; count "Your collections · reading" / "Your collections · loading".
+- **No collections yet** (and no hidden games): Steam: "Collections are lists of games you make in Steam's Library. Make one there, or mark a game as a favorite, and it shows here after a refresh." · **Refresh**, **Open Steam** (opens Steam's Library). GOG: "GRID shows the tags you set on GOG.com as collections. Tag a game in your GOG.com library and it shows here after a refresh. GOG Galaxy's tags stay in the Galaxy app." · **Refresh**, **Open GOG.com** (opens your GOG.com library in the browser). Count "No collections" (GOG: "No collections · updated 5 min ago").
+- **No collections, some games hidden:** a muted panel line "No collections yet. Make one in Steam's Library and it shows here after a refresh." (GOG: "No collections yet. Tag a game in your GOG.com library and it shows here after a refresh."), then the Hidden games tile. Count "No collections · 2 hidden games".
+- **Steam isn't installed** (neutral): "GRID reads your collections from the Steam client on this computer. Install Steam and sign in once, then check again." · **Check again**. Count "Your collections in Steam".
+- **Sign in to Steam on this computer** (neutral; the account GRID uses has never signed in to Steam here, so there is no collections file for it): "GRID reads your collections from Steam's files on this computer, and SamPlays hasn't signed in to Steam here yet. Sign in to Steam as SamPlays, then check again." · **Check again**, **Open Steam**.
+- **Couldn't read your Steam collections** (red edge): "GRID couldn't read Steam's collections file on this computer. Steam may be saving it right now. Try again in a moment." · **Retry**.
+- **Couldn't load your collections** (GOG, red edge): "GRID couldn't reach GOG.com. Check your connection and try again." · **Retry**.
+- Search: "No collections match "zzz"".
+
+**A collection**
+- Header "Cozy evenings · Steam collection" / "BACKLOG · GOG tag"; Favorites shows its star after the name. Count "3 games · 1 installed" (GOG adds "· updated 5 min ago"). Chips: **Dynamic** (funnel; tooltip "Steam fills this collection from its filters. Change them in Steam."), **2 not shown** (not a link; tooltip "Non-Steam shortcuts (like the ones Steam ROM Manager adds), apps that aren't games you own and hidden games don't show. GRID lists only Steam games you own here."), **Refresh**. No Sort, no Select, no Backup all.
+- A dynamic collection adds a description line under the count: "Steam fills this collection from its filters. Change them in Steam."
+- Cards: exactly the store's Installed and Available cards, mixed in the collection's order: an installed game is **Play**, a game not installed **Install** (GOG, the install dialog) or **Install in Steam**; progress, UPDATE, SAVE CONFLICT and Details as everywhere. No store tag (the view is one store's).
+- Empty: Steam "Weekend list is empty" · "Add games to it in Steam's Library. They show here after a refresh." · Refresh. GOG "co-op is empty" · "Tag games with it in your GOG.com library. They show here after a refresh." · Refresh.
+- Dynamic with no matches: "Unplayed puzzles has no games right now" · "Steam fills it from its filters. Games show here when they match." · Refresh.
+- Only members GRID doesn't list (a Steam ROM Manager collection of non-Steam shortcuts): "No games in Nintendo Switch" · "It holds 24 items GRID doesn't list here, like non-Steam shortcuts that Steam ROM Manager adds. GRID shows only Steam games you own."
+- Search: "No games in Cozy evenings match "zzz"".
+- One read covers every collection, so a collection has no loading or failure of its own; while the overview's read runs or fails, the rail falls back to Collections.
+
+**Hidden games**
+- A game hidden in Steam or on GOG.com shows **only** in Hidden games: never in All games, Recent, Updates, the store's Installed or Available, another collection (it counts in that collection's "N not shown"), or any search outside Hidden games. Rail counts leave it out too.
+- Header "Hidden games · Steam" / "Hidden games · GOG"; count "2 games · 1 installed"; description line "Hidden in Steam. They don't show anywhere else in GRID. To unhide one, use Manage › Unhide this game in Steam." / "Hidden on GOG.com. They don't show anywhere else in GRID. To unhide one, use Unhide on the game in your GOG.com library." Buttons **Open Steam** / **Open GOG.com** and **Refresh**. GRID only reads: there is no Unhide button in GRID.
+- Cards as in any collection: hidden games still install and play.
+- Search: "No hidden games match "zzz"".
+- Empty (after a refresh while you're on it): **No hidden games** · "Games you hide in Steam show here, and nowhere else in GRID." (GOG: "…hide on GOG.com…") · Refresh.
+- **The "N hidden" chip:** while a store has hidden games, its Installed and Available headers carry a quiet outline chip with the eye-off mark, "1 hidden", counting that list's hidden games (installed ones in Installed, the rest in Available), after the account chip. Tooltip "Games you hid in Steam don't show here. Open Hidden games to see them." Clicking it opens Hidden games. No chip when the count is 0.
+- **Details of a hidden game** adds a first line: "Hidden in Steam · shows only in Collections › Hidden games" (GOG: "Hidden on GOG.com · …").
+
 ## Inventory checklist
 
 Screens
@@ -208,6 +261,18 @@ Edge cases
 - [ ] A store tool download fails its SHA-256 check
 - [ ] Sign-in cancelled (silent), network error (in window), sign-in failed (card + error on Settings)
 
+Collections: Steam and GOG (2026-11-30)
+- [ ] Rail: Collections row under Available (Steam, GOG), its chevron and fold remembered (`steam:collections`, `gog:collections`), nested rows with counts
+- [ ] Rail: Steam Favorites first (star), A-Z, dynamic funnel; GOG tags A-Z as spelled; hairline and Hidden games (eye-off) last, only while games are hidden
+- [ ] Rail: holds (folded with a collection open), spinner (loading), ! (can't read / load, Steam not installed, not signed in here), hidden when Available is blocked
+- [ ] Overview: header, count (collections · hidden games · updated), Refresh, tiles on the panel floor (strip or mark, name, games · installed · not shown, Dynamic line), Hidden games tile after a hairline, GOG Galaxy line
+- [ ] Overview states: loading / reading, no collections (Open Steam / Open GOG.com), no collections with hidden games, Steam not installed, not signed in to Steam here, couldn't read (Steam), couldn't load (GOG), no search match
+- [ ] Collection: header (kind, star), count, Dynamic chip + description line, N not shown chip, Refresh; store cards Play / Install / Install in Steam mixed
+- [ ] Collection states: empty (Steam, GOG wording), dynamic with no matches, only members GRID doesn't list, no search match
+- [ ] Hidden games: header and description line with how to unhide, Open Steam / Open GOG.com, cards, search, empty
+- [ ] Hidden games never in All games, Recent, Updates, Installed, Available, other collections, search; rail counts leave them out
+- [ ] "N hidden" chip in Installed and Available headers, opens Hidden games; Details line for a hidden game
+
 ## Decisions made by the designer — confirm with the user
 
 1. **Two new cards**, GameStores (desktop, built on Game backups) and TVStores (built on TV mode), so Game backups and TV mode keep showing main.
@@ -237,3 +302,21 @@ Edge cases
 22. **GOG games on a drive** follow its RomM games in the drive's grid with a GOG tag, and count in the rail and header. In this prototype they install one at a time; in the app, select mode's Install N games includes them.
 23. **GOG backup refusals:** a game being installed or updated, and a game that is running. A Windows game's Wine prefix is not copied, only the save folders GOG reports.
 24. **CHANGED 2026-11-13 (user decision), TV only:** the earlier TV notice that a setup window opens over TV mode is gone; TV mode is silent-only (TVStores #3, #7). The desktop keeps silent-first with the wizard fallback.
+
+### Collections: Steam and GOG (2026-11-30; beyond the user's decisions)
+
+25. **The prototype lives in the ItchStore card** (and TVItchStore), not here: Collections need the folding rail and itch.io's look, which only the newest cards have. This README and TVStores' hold the spec.
+26. **The Collections row shows only while the store can list your games** (connected, Available not blocked), like itch.io's (connected only) and RomM's: members are owned games, so with no owned list there is nothing to show. Available loading shows a spinner on Collections too.
+27. **Rail count = collections, not counting Hidden games**; the overview's count names hidden games separately ("7 collections · 2 hidden games").
+28. **Hidden games shows only while something is hidden.** Most people never hide a game; an always-there empty row would be noise. The "N hidden" chip and the Details line explain where a missing game went.
+29. **A hidden game is left out of other collections too**, and counts in their "N not shown". Steam's own Library does the same.
+30. **The "N hidden" chip** sits in the store's Installed and Available headers only (not All games, Recent or Updates, which mix every store), and counts that list's hidden games.
+31. **GOG tag names are shown exactly as GOG.com stores them**, ALL CAPS included: GRID can't know the intended case, and changing it would break names like "JRPG". Sorting ignores case.
+32. **GOG's FAVORITE tag is not pinned first and has no star.** It is an ordinary, renamable tag on GOG.com; matching it by name would make a renamed tag jump around. Tags stay plain A-Z. Steam's Favorites is a fixed Steam collection, so it goes first with the star.
+33. **"Favorites" is Steam's own name** for its starred collection and is shown as Steam writes it (RomM's is "Favourites", RomM's own name).
+34. **Dynamic collections say "Dynamic"** (Steam's word), with the funnel; their filter rules are not spelled out (GRID reads Steam's filter format only to fill the collection). The header line says Steam fills it and where to change it.
+35. **No per-collection loading or failure**: one read (Steam's file, or GOG's library call) covers every collection, so only the overview has those states.
+36. **Steam counts have no "updated" time** (the file is local and GRID re-reads it); GOG's say when they were loaded, like itch.io's.
+37. **Members GRID doesn't list** (non-Steam shortcuts that Steam ROM Manager adds, apps that aren't games you own, hidden games) are counted as "N not shown", like itch.io's, and a collection holding only those says so instead of "is empty".
+38. **No Select or Backup all in a store collection** (itch.io's have none); GOG backups stay in GOG › Installed.
+39. **Open Steam / Open GOG.com** sit on the No collections panel and on Hidden games, so the place to make or unhide is one click away. GRID never unhides or edits collections itself.

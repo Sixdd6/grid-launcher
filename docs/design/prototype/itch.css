@@ -28,8 +28,8 @@
   .rf-rows .g-rail-item.it-colsub, .g-rail-item.st-row.it-colsub { padding-left: 42px; font-size: 12.5px; }
   .g-rail-item.it-colrow.holds { background: var(--selected); box-shadow: inset 3px 0 0 var(--primary); color: var(--text-h); }
   .it-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gutter); margin-top: var(--gutter); }
-  .it-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-  .it-tile:hover { border-color: var(--line-strong); background: var(--field); }
+  .it-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .it-tile:hover { border-color: var(--line-strong); background: linear-gradient(var(--field), var(--field)), var(--panel); }
   .it-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .it-tile b { color: var(--text-h); font-size: 14px; }
   .it-tile.st-skel { min-height: 118px; cursor: default; }

@@ -62,6 +62,10 @@ python3 -I docs/design/prototype/applayout.py docs/design/system/components
   ItchStore card, written by `applayout.py` on top of RommStorefront. `tvitch.js`,
   `tvitch.css` — the same in TV mode: the TVItchStore card, written by `tvmode.py` on
   top of TVRommStorefront. Each card's `README.md` has the inventory checklist.
+- `store_col.js`, `store_col.css` (ItchStore) and `tvstore_col.js`, `tvstore_col.css`
+  (TVItchStore) — Steam and GOG Collections (2026-11-30): Favorites, collections and
+  GOG.com tags under a Collections row, and Hidden games. The spec is in the GameStores
+  and TVStores READMEs.
 - `romm_col.js`, `romm_col.css` (RommStorefront, so ItchStore too) and `tvromm_col.js`,
   `tvromm_col.css` (TVRommStorefront, so TVItchStore too) — the RomM group's Platforms and
   Collections rows (2026-11-30): folding nested lists, overviews of tiles, a collection's games.

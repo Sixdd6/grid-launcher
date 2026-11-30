@@ -1,0 +1,15 @@
+/* Steam and GOG Collections in TV mode (2026-11-30): the Collections row and its nested
+   rows, the hairline before Hidden games, the "N hidden" chip. Tiles, marks and the
+   description line are the TV RomM Collections' (tvromm_col.css). */
+.ri.tsc-row { gap: .35rem; padding-left: 1.2rem; }
+.ri.tsc-row .chev { display: inline-flex; width: 1rem; color: var(--text-muted); transition: transform 150ms ease; }
+.ri.tsc-row .chev.open { transform: rotate(90deg); }
+.ri.tsc-row .holds { color: var(--text-muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ri.tsc-row.holds { font-weight: 600; }
+.ri.tsc-sub { padding-left: 3.6rem; font-size: .98rem; }
+.ri-empty.tsc-sep { height: 0; min-height: 0; margin: .3rem .9rem .3rem 3.6rem; padding: 0; border-top: 1px solid var(--line); }
+.trc-tiles.tsc-hidrow { padding-top: 1.4rem; border-top: 1px solid var(--line); }
+.tsc-tile.hid .trc-strip i { filter: saturate(.55); }
+.tsc-foot { grid-column: 1 / -1; justify-self: start; margin: 0; padding: .5rem .9rem; border-radius: .7rem; background: var(--panel); color: var(--text-muted); font-size: 1rem; }
+.chip.tsc-hidchip { display: inline-flex; align-items: center; gap: .3rem; color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .ri.tsc-row .chev { transition: none; } }

@@ -820,6 +820,9 @@ print('RommStorefront written', len(rm))
 # dialog and itch.io Details. Its own card, so RomM storefront keeps showing main.
 IT_JS = open(os.path.join(HERE, 'itch.js')).read()
 IT_CSS = open(os.path.join(HERE, 'itch.css')).read()
+# 2026-11-30: Steam and GOG Collections (Favorites, collections, GOG.com tags, Hidden games).
+IT_JS += '\n' + open(os.path.join(HERE, 'store_col.js')).read()
+IT_CSS += '\n' + open(os.path.join(HERE, 'store_col.css')).read()
 it = rm
 it = sub(it, 'subtitle="RomM as an optional storefront: a RomM group in the Library, a RomM card in Settings › Game stores, the welcome, and Systems without RomM"', 'subtitle="itch.io as a game store: an itch.io group in the Library, sign-in in the browser or with an API key on the itch.io card in Settings › Game stores, and the Build choice when installing"')
 it = sub(it, '<title>RomM storefront</title>', '<title>itch.io store</title>')
