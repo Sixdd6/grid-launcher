@@ -190,13 +190,15 @@ describe('the rail', () => {
     expect(r.nested.find((n) => n.selected)?.id).toBe(1);
   });
 
-  it('a collection still loading counts with a spinner; one that failed with !', () => {
+  it('a collection still loading counts with a spinner; one that failed with !; one not asked yet with itch.io\'s count', () => {
     const st = loaded();
     st.games[1] = { phase: 'loading', data: null, code: '', message: '' };
     st.games[2] = { phase: 'error', data: null, code: 'network', message: '' };
-    expect(colCount(st, 1, false)).toEqual({ kind: 'loading' });
-    expect(colCount(st, 2, false)).toEqual({ kind: 'attention' });
-    expect(colCount(st, 99, false)).toEqual({ kind: 'loading' });
+    const col = (id: number) => st.collections.find((c) => c.id === id)!;
+    expect(colCount(st, col(1), false)).toEqual({ kind: 'loading' });
+    expect(colCount(st, col(2), false)).toEqual({ kind: 'attention' });
+    delete st.games[4];
+    expect(colCount(st, col(4), false)).toEqual({ kind: 'number', n: 5 });
   });
 
   it('falls back: no itch.io → Installed; a collection that cannot show → the overview', () => {

@@ -179,6 +179,7 @@
     type StoreColsRail,
   } from './gamestores/storeCollections';
   import { followStoreCollections, refreshStoreCollections, storeCols } from './stores/storeCollections.svelte';
+  import { setCollectionsView } from './stores/collectionsView';
   import StoreCollectionsHeader from './gamestores/desktop/StoreCollectionsHeader.svelte';
   import StoreCollectionsOverview from './gamestores/desktop/StoreCollectionsOverview.svelte';
 
@@ -264,6 +265,12 @@
     const on = rommConnected;
     const server = romm.status.server_url;
     untrack(() => followRommCollections(on, server));
+  });
+  // The collections view on show (if any): its games load now, and only its.
+  $effect(() => {
+    const key = librarySelection.key;
+    untrack(() => setCollectionsView(key));
+    return () => untrack(() => setCollectionsView(null));
   });
   let rommGroup = $derived(
     rommRailGroup(romm.status, platformsLoaded ? catalog.platforms : null, installed.list, rommEmulators.load, {

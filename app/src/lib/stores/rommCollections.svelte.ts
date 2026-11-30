@@ -2,10 +2,13 @@
 // (RommStorefront / TVRommStorefront README § RomM › Platforms and
 // Collections). Desktop and TV mode read it; `followRommCollections` is
 // called by each Library whenever RomM's connection or server changes: the
-// list loads on connect (and on a connect to another server) and clears on a
-// disconnect, as the platform list does. A collection's games load when it
-// opens; Refresh / Retry load again with the loading state.
+// list loads on connect (and on a connect to another server), once the
+// Library's first grid has drawn (`deferLoad`; at once when a RomM
+// Collections view is on screen), and clears on a disconnect, as the
+// platform list does. A collection's games load when it opens; Refresh /
+// Retry load again with the loading state.
 import { api } from '../api';
+import { deferLoad, type DeferredLoad } from './collectionsLoad';
 import { emptyRommCols, findCollection, rommColId, sortPublic, type RommColsState } from '../romm/collections';
 
 const state = $state<RommColsState>(emptyRommCols());
@@ -20,6 +23,12 @@ let following = '';
 const coversAsked = new Set<number>();
 /** Each collection's games load in flight (TV waits on it to put focus in the grid). */
 const inflight = new Map<string, Promise<void>>();
+/** Collections whose games loaded before the list last reloaded: they load again when they next show. */
+const stale = new Set<string>();
+/** The list's load on connect, waiting for the Library's first grid to draw. */
+let deferred: DeferredLoad | null = null;
+/** RomM's Collections overview or one collection is on screen (`setRommColsView`). */
+let onScreen: { kind: 'all' } | { kind: 'one'; id: string } | null = null;
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -35,6 +44,9 @@ export const rommCols = {
 
 function reset(): void {
   listGen++;
+  deferred?.cancel();
+  deferred = null;
+  stale.clear();
   gameGen.clear();
   inflight.clear();
   Object.assign(state, emptyRommCols());
@@ -61,6 +73,7 @@ async function loadOne(id: string): Promise<void> {
   if (c === null) return;
   const gen = (gameGen.get(id) ?? 0) + 1;
   gameGen.set(id, gen);
+  stale.delete(id);
   state.games[id] = { phase: 'loading', games: null };
   try {
     const games = await api.rommCollectionGames(c.kind, c.id);
@@ -72,15 +85,17 @@ async function loadOne(id: string): Promise<void> {
   }
 }
 
-/** A collection on show: its games load the first time (or after they failed). */
+/** A collection on show: its games load the first time, or again when the list reloaded since. */
 export function ensureRommCollection(id: string): void {
   const g = state.games[id];
-  if (g === undefined) void loadRommCollection(id);
+  if (g === undefined || (stale.has(id) && !inflight.has(id))) void loadRommCollection(id);
 }
 
 /** Loads the list (the overview and the rail show the loading state). */
 export async function loadRommCollections(): Promise<void> {
   const gen = ++listGen;
+  deferred?.cancel();
+  deferred = null;
   state.phase = 'loading';
   try {
     const answer = await api.rommCollections();
@@ -93,11 +108,13 @@ export async function loadRommCollections(): Promise<void> {
     state.public = sortPublic(answer.public);
     state.phase = 'ok';
     state.refreshedAt = now();
-    // Collections that went away drop their games; the open ones load again.
+    // Collections that went away drop their games; the one on screen loads
+    // again, the others when they next show.
     const ids = new Set([...answer.own, ...answer.public].map(rommColId));
     for (const id of Object.keys(state.games)) {
       if (!ids.has(id)) delete state.games[id];
-      else void loadRommCollection(id);
+      else if (onScreen?.kind === 'one' && onScreen.id === id) void loadRommCollection(id);
+      else stale.add(id);
     }
   } catch {
     if (gen !== listGen) return;
@@ -105,6 +122,7 @@ export async function loadRommCollections(): Promise<void> {
     state.own = [];
     state.public = [];
     state.games = {};
+    stale.clear();
   }
 }
 
@@ -122,7 +140,20 @@ export function followRommCollections(connected: boolean, server: string): void 
   if (next === following) return;
   following = next;
   reset();
-  if (next !== '') void loadRommCollections();
+  if (next === '') return;
+  // The loading state shows meanwhile, as it would while the list loads.
+  state.phase = 'loading';
+  deferred = deferLoad(() => {
+    deferred = null;
+    void loadRommCollections();
+  });
+  if (onScreen !== null) deferred.flush();
+}
+
+/** RomM's Collections overview or one collection is on screen (or neither): a list load still waiting runs now. */
+export function setRommColsView(next: { kind: 'all' } | { kind: 'one'; id: string } | null): void {
+  onScreen = next;
+  if (next !== null) deferred?.flush();
 }
 
 /** The Platforms overview: the covers of the platforms not asked yet. */
@@ -148,5 +179,6 @@ export function ensurePlatformCovers(platformIds: readonly number[]): void {
 /** Tests only. */
 export function resetRommColsForTest(): void {
   following = '';
+  onScreen = null;
   reset();
 }

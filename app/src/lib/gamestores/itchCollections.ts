@@ -143,10 +143,16 @@ export type ItchColsRail = {
   nested: (ItchColsRailRow & { id: number; selected: boolean })[];
 };
 
-/** A collection's count: the games its grid shows (follows the switch), a spinner while they load, `!` when they didn't. */
-export function colCount(state: ItchColsState, id: number, showUnowned: boolean): StoreCount {
-  const g = state.games[id];
-  if (!g || (g.phase === 'loading' && g.data === null)) return { kind: 'loading' };
+/**
+ * A collection's count: itch.io's `games_count` until its games are asked
+ * for (they load only when it or the overview opens), then the games its
+ * grid shows (follows the switch), a spinner while they load, `!` when they
+ * didn't.
+ */
+export function colCount(state: ItchColsState, c: ItchCollection, showUnowned: boolean): StoreCount {
+  const g = state.games[c.id];
+  if (!g) return { kind: 'number', n: c.games_count };
+  if (g.phase === 'loading' && g.data === null) return { kind: 'loading' };
   if (g.data === null) return { kind: 'attention' };
   return { kind: 'number', n: shownColGames(g.data.games, showUnowned).length };
 }
@@ -181,7 +187,7 @@ export function itchColsRail(
           key: itchColKey(c.id),
           id: c.id,
           label: c.title,
-          count: colCount(state, c.id, showUnowned),
+          count: colCount(state, c, showUnowned),
           testId: `library-rail-itch-collection-${c.id}`,
           countTestId: `library-rail-count-itch-collection-${c.id}`,
           selected: sel?.kind === 'one' && sel.id === c.id,

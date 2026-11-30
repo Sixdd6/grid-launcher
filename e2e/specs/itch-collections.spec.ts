@@ -184,7 +184,16 @@ describe('itch-collections', () => {
     await waitForToast('Paper Kite added to download queue');
     await waitForToast('Paper Kite installed', { timeout: ITCH_INSTALL_TIMEOUT });
     // Installed, it loses FREE.
-    await browser.waitUntil(async () => !(await coverTags((await itchCard('Paper Kite')).badge)).includes('FREE'), {
+    // The collection reloads after the install and redraws its cards: a card
+    // read mid-redraw is read again.
+    const tags = async () => {
+      try {
+        return await coverTags((await itchCard('Paper Kite')).badge);
+      } catch {
+        return ['FREE'];
+      }
+    };
+    await browser.waitUntil(async () => !(await tags()).includes('FREE'), {
       timeout: TRANSITION_TIMEOUT,
       timeoutMsg: 'Paper Kite still carries FREE after its install',
     });

@@ -94,6 +94,7 @@
   import TvRommCollection from './romm/TvRommCollection.svelte';
   import { colSearchTitle, colGamesShown, findCollection, rommColId, parseRommColKey, ROMM_COLS_FOLD, ROMM_PLATFORMS_FOLD } from '../../../romm/collections';
   import { followRommCollections, rommCols } from '../../../stores/rommCollections.svelte';
+  import { setCollectionsView } from '../../../stores/collectionsView';
   import { rommHost } from '../../../romm/words';
 
   // "Now" once per rail recompute, as the desktop's Library reads it.
@@ -225,6 +226,12 @@
     const on = rommConnected;
     const server = romm.status.server_url;
     untrack(() => followRommCollections(on, server));
+  });
+  // The collections view on show (if any): its games load now, and only its.
+  $effect(() => {
+    const key = tvStores.colsKey ?? (storeAny ? null : tvRomm.view);
+    untrack(() => setCollectionsView(key));
+    return () => untrack(() => setCollectionsView(null));
   });
   let rommGroup = $derived(
     rommRailGroup(romm.status, rommConnected ? catalog.platforms : null, installed.list, rommEmulators.load, {
