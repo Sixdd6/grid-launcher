@@ -11,6 +11,7 @@ import {
   ITCH_BAD_KEY,
   ITCH_GOOD_CODE,
   itchControl,
+  ITCH_SCOPES,
   itchUrl,
   LOGIN_TIMEOUT,
   openedUrls,
@@ -92,6 +93,7 @@ describe('itch-login', () => {
     expect(authorize.origin).toBe(new URL(itchUrl()).origin);
     expect(authorize.pathname).toBe('/user/oauth');
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(authorize.searchParams.get('scope')).toBe(ITCH_SCOPES);
     expect(authorize.searchParams.get('redirect_uri')).toBe(`http://127.0.0.1:${CALLBACK_PORT}/itch/callback`);
     await waitForToast('Opening itch.io in your browser…');
 

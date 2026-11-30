@@ -287,3 +287,44 @@ export async function waitText(id: string, text: string | RegExp, timeout = TRAN
 }
 
 export { downloadLines } from './gog.js';
+
+// ── Browser sign-in and Collections ─────────────────────────────────────
+
+/** The OAuth scopes GRID asks for now (crates/grid-core `ITCH_SCOPES`). */
+export const ITCH_SCOPES = 'profile:me profile:owned game:view:uploads';
+
+/** The fixture's collections (fixtures-itch/library.json "collections"). */
+export const COLS = {
+  cozy: { id: 51001, title: 'Cozy picks' },
+  someday: { id: 51002, title: 'Someday' },
+  /** Glass Harbor's itch.io page (Buy on itch.io opens it). */
+  glassHarborUrl: 'https://fourth-fake-dev.itch.io/glass-harbor',
+} as const;
+
+/**
+ * Sign in with itch.io on the card, then plays the browser to the end.
+ * Answers the authorize URL GRID opened. The card must show its sign-in part.
+ */
+export async function signInWithBrowser(): Promise<URL> {
+  const before = openedUrls().length;
+  await $(testId('itch-sign-in')).click();
+  const url = await waitOpenedUrl(before);
+  const { status } = await followAuthorize(url);
+  expect(status).toBe(200);
+  return new URL(url);
+}
+
+/** The profile's config.toml, as text. */
+export function readConfig(): string {
+  return readFileSync(path.join(dataDir(), 'config.toml'), 'utf8');
+}
+
+/** Opens Library › itch.io › Collections (the overview). */
+export async function openItchCollections(): Promise<void> {
+  const pill = await $('button=Library');
+  if (await pill.isExisting()) await pill.click();
+  const row = await $(testId('library-rail-itch-collections'));
+  await row.waitForExist({ timeout: TRANSITION_TIMEOUT, timeoutMsg: 'Library › itch.io › Collections never appeared in the rail' });
+  await row.click();
+  await waitText('library-title', /^itch\.io\s*· Collections$/);
+}

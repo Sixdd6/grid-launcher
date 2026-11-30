@@ -4,8 +4,10 @@
  * (scripts/e2e.sh runs `node itch-seed.mjs <data-dir>`). The group's specs
  * share the data dir after that: `itch-login-restart` and
  * `itch-login-expired` start the app again on what `itch-login` left.
- * `tv-itch` is seeded before each spec (`node itch-seed.mjs <data-dir>
- * <spec>`); `tv-itch-welcome` gets a profile whose welcome isn't done.
+ * `tv-itch` and `itch-rescope` are seeded before each spec (`node
+ * itch-seed.mjs <data-dir> <spec>`); `tv-itch-welcome` gets a profile whose
+ * welcome isn't done, and `itch-rescope-b` / `-c` keep the earlier spec's
+ * data (see below).
  *
  * A profile used without a server (`offline = true`), itch.io not
  * connected, no store files: every spec signs in through the itch.io card
@@ -24,13 +26,32 @@
  * program at) and exits 0. Any other run is the game: it stays up for two
  * seconds and exits 0.
  */
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const dataDir = process.argv[2];
 if (!dataDir) {
-  console.error('usage: itch-seed.mjs <data-dir>');
+  console.error('usage: itch-seed.mjs <data-dir> [<spec>]');
   process.exit(1);
+}
+
+// `itch-rescope` is seeded before each spec. `-a` gets the profile below;
+// `-b` keeps what `-a` left (a browser sign-in with today's scopes) but
+// rewrites the saved scopes to the ones GRID asked for before
+// game:view:uploads, so the app starts on an older browser sign-in; `-c`
+// keeps what `-b` left.
+const spec = process.argv[3] ?? '';
+if (spec === 'itch-rescope-c') process.exit(0);
+if (spec === 'itch-rescope-b') {
+  const file = path.join(dataDir, 'config.toml');
+  const before = readFileSync(file, 'utf8');
+  const after = before.replace(/^browser_scopes = ".*"$/m, 'browser_scopes = "profile:me profile:owned"');
+  if (after === before) {
+    console.error('itch-seed.mjs: config.toml has no browser_scopes to rewrite');
+    process.exit(1);
+  }
+  writeFileSync(file, after);
+  process.exit(0);
 }
 
 rmSync(dataDir, { recursive: true, force: true });

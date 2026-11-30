@@ -69,6 +69,8 @@ follows it.
   `network` | `butler_failed` | `other`, with GRID's fixed messages (never butler's or itch.io's text).
 - No new event: a refresh or sign-in change emits `stores-changed` as before, and the UI reloads
   collections on it.
+- e2e groups `itch-collections` (desktop), `tv-itch-collections` (TV) and `itch-rescope` (a browser
+  sign-in saved without `game:view:uploads` reads Sign in again once).
 
 ## Phases
 

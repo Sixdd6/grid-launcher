@@ -347,6 +347,20 @@ STAGE_GROUPS=(
   "itch-login:specs/itch-login.spec.ts specs/itch-login-restart.spec.ts specs/itch-login-expired.spec.ts"
   "itch-library:specs/itch-library.spec.ts"
   "itch-secrets:specs/itch-secrets.spec.ts"
+  # Collections (ItchStore README § Collections; docs/stores-itch-plan.md
+  # "Collections contract"), seeded once: (collections) a browser sign-in's
+  # "Collections need an API key" note, Use an API key and the card's key
+  # form, "itch.io now uses your API key" · Show collections, the overview's
+  # tiles, Cozy picks' counts and "1 not shown", Show games you don't own
+  # (Glass Harbor NOT OWNED, Buy on itch.io recorded in
+  # E2E_OPENED_URLS_FILE), the free Paper Kite installed through the Build
+  # picker into itch.io › Installed; (restart) the switch is remembered.
+  "itch-collections:specs/itch-collections.spec.ts specs/itch-collections-restart.spec.ts"
+  # The game:view:uploads scope, seeded per spec: (a) a browser sign-in saves
+  # today's scopes; (b, its saved scopes rewritten to the old ones by the
+  # seed) Login expired without asking butler, and a browser sign-in again
+  # asks for game:view:uploads; (c) still connected after a restart.
+  "itch-rescope:specs/itch-rescope-a.spec.ts specs/itch-rescope-b.spec.ts specs/itch-rescope-c.spec.ts"
   # TV mode, seeded per spec: (tv-itch) Settings › Game stores › itch.io not
   # connected, port 41275 busy, the waiting page and B, the API key through
   # the masked on-screen keyboard, Available and the install page's Build
@@ -354,6 +368,11 @@ STAGE_GROUPS=(
   # done) the welcome's itch.io row opens the itch.io page and the browser
   # sign-in connects.
   "tv-itch:specs/tv-itch.spec.ts specs/tv-itch-welcome.spec.ts"
+  # TV mode's Collections, seeded once (a profile past the welcome): a
+  # browser sign-in's note in the itch.io folder's Collections opens the API
+  # key page; the key accepted, the overview's tiles, Cozy picks with its
+  # chips, LT and its card, A on a NOT OWNED cover opening its page.
+  "tv-itch-collections:specs/tv-itch-collections.spec.ts"
   # Measurement only, never part of a default run (OPT_IN_GROUPS): frame
   # times for load, scroll and hover on the same 2500-game platform, or on a
   # real server with E2E_LIVE_URL / E2E_LIVE_TOKEN / E2E_LIVE_PLATFORM.
@@ -857,8 +876,9 @@ group_needs_steam() {
 
 # Stage groups that run the mock itch.io (mock-romm/mock-itch.mjs) and the
 # fake butler. Every other group points itch at the dead loopback address.
-# The desktop groups are itch-login, itch-library and itch-secrets; tv-itch
-# comes with TV mode's itch.io screens.
+# The desktop groups are itch-login, itch-library, itch-secrets,
+# itch-collections and itch-rescope; tv-itch and tv-itch-collections come
+# with TV mode's itch.io screens.
 group_needs_itch() {
   [[ "$1" == "itch" || "$1" == itch-* || "$1" == tv-itch* ]]
 }
@@ -904,7 +924,7 @@ seed_script_for_group() {
     steam|steam-*|tv-steam) printf '%s' "$E2E_DIR/seed/steam-seed.mjs" ;;
     # Once per group, not per spec (tv-itch excepted): itch-login's later
     # specs restart the app on what the first one left.
-    itch|itch-*|tv-itch) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
+    itch|itch-*|tv-itch|tv-itch-collections) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
     *) printf '' ;;
   esac
 }
@@ -915,7 +935,7 @@ seed_script_for_group() {
 # the run's keyring, but each starts the app on the state its own seed
 # variant writes.
 group_seeds_per_spec() {
-  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-itch ]]
+  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-itch || "$1" == itch-rescope ]]
 }
 
 # Runs every spec of one group against a freshly created data dir and mock.
