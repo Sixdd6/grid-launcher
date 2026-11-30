@@ -538,6 +538,13 @@ pub struct ItchConfig {
     /// `""` unknown. Only the way, never the key: not a secret.
     #[serde(default)]
     pub signed_in_with: String,
+    /// The OAuth scopes the last browser sign-in was granted
+    /// (space-separated, `itch::ITCH_SCOPES` at the time); `""` after an
+    /// API-key sign-in and for a browser sign-in from before GRID saved
+    /// them. When it lacks a scope GRID now asks for, itch.io shows Sign in
+    /// again (`itch::browser_scopes_cover`). Not a secret.
+    #[serde(default)]
+    pub browser_scopes: String,
     /// Where itch.io games install; `""` = `<library>/itch.io`.
     #[serde(default)]
     pub install_dir: String,
@@ -1181,6 +1188,7 @@ mod tests {
                     username: "frogdev".into(),
                     profile_id: 4242,
                     signed_in_with: "browser".into(),
+                    browser_scopes: "profile:me profile:owned game:view:uploads".into(),
                     install_dir: "/games/itch.io".into(),
                 },
                 ..Default::default()

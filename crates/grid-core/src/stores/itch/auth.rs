@@ -479,7 +479,10 @@ mod tests {
                 .map(|(_, v)| v.as_str())
         };
         assert_eq!(get("client_id"), Some(ITCH_CLIENT_ID));
-        assert_eq!(get("scope"), Some("profile:me profile:owned"));
+        assert_eq!(
+            get("scope"),
+            Some("profile:me profile:owned game:view:uploads")
+        );
         assert_eq!(
             get("redirect_uri"),
             Some("http://127.0.0.1:41275/itch/callback")

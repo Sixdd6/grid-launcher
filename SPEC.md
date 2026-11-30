@@ -1802,7 +1802,20 @@ Store screens (2026-11-13, matching the approved design):
     that app and try again, or sign in with an API key." The fallback is an itch.io API
     key, pasted into GRID. butler redeems the code or the key and keeps the login in its
     own `butler.db`, so GRID never holds the itch.io token. itch.io logins don't expire;
-    when butler refuses the saved login at startup, the store shows Sign in again.
+    when butler refuses the saved login at startup, the store shows Sign in again. GRID
+    keeps (not secret) which way the user signed in, and the OAuth scopes a browser
+    sign-in got: `profile:me profile:owned game:view:uploads` (the last lets butler
+    download owned and free games' files, 2026-11-29). A browser sign-in from before
+    GRID asked for a scope shows Sign in again once; signing in again saves the new
+    scopes. An API key has no scopes and is never asked again.
+  - **Collections** (2026-11-29). The user's itch.io collections, in itch.io's order,
+    need an API-key sign-in: itch.io refuses the `collection:view` scope for apps other
+    than its own. After a browser sign-in GRID doesn't ask itch.io for them and says
+    that collections need an API key. A collection lists its downloadable games, with the
+    library's hide rules; the hidden pages are counted. A game is installable when the
+    user owns it (a key, or it is installed) or it is free. A paid game the user doesn't
+    own shows behind a toggle with "Buy on itch.io" (its store page) and doesn't install.
+    An installable collection game installs like a library game, and shows in Installed.
   - **Library.** Only claimed games show: the games the account owns a key for. GRID
     claims no bundles. HTML5 and Flash games, browser-only pages, pages that are not a
     game or a tool, and pages with no Windows, Linux or macOS download are hidden. An

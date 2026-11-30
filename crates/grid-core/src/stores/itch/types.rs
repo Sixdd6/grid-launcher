@@ -60,6 +60,41 @@ pub struct Game {
     pub still_cover_url: String,
     pub platforms: Platforms,
     pub user: Option<User>,
+    /// The lowest price in cents; absent (0) for a free page.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub min_price: i64,
+    /// The page sells something.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_be_bought: bool,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
+/// One of the user's itch.io collections (`itchio.Collection`, the fields
+/// GRID uses). itch.io gives a collection no cover.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Collection {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub games_count: i64,
+    pub updated_at: String,
+    pub private: bool,
+}
+
+/// One game in a collection (`itchio.CollectionGame`). `position` is the
+/// game's place in the collection, as itch.io orders it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectionGame {
+    pub collection_id: i64,
+    pub game_id: i64,
+    pub game: Option<Game>,
+    pub position: i64,
+    pub blurb: String,
 }
 
 /// One owned game (`itchio.DownloadKey`).
@@ -250,6 +285,25 @@ mod tests {
         assert_eq!(game.kind, "default");
         assert_eq!(game.platforms.linux.as_deref(), Some("amd64"));
         assert_eq!(game.platforms.osx, None);
+    }
+
+    #[test]
+    fn a_collection_game_parses_with_its_price() {
+        let json = r#"{"collectionId":5,"gameId":48,"position":2,"blurb":"",
+            "game":{"id":48,"title":"Frog","minPrice":499,"canBeBought":true,"type":"default"}}"#;
+        let item: CollectionGame = serde_json::from_str(json).unwrap();
+        let game = item.game.unwrap();
+        assert_eq!((item.collection_id, item.position), (5, 2));
+        assert_eq!((game.min_price, game.can_be_bought), (499, true));
+        let free: Game = serde_json::from_str(r#"{"id":1}"#).unwrap();
+        assert_eq!(free.min_price, 0);
+        // A free page goes back to butler without price fields.
+        let wire = serde_json::to_value(&free).unwrap();
+        assert!(wire.get("minPrice").is_none() && wire.get("canBeBought").is_none());
+        let c: Collection =
+            serde_json::from_str(r#"{"id":9,"title":"Cozy","gamesCount":3,"private":true}"#)
+                .unwrap();
+        assert_eq!((c.id, c.games_count, c.private), (9, 3, true));
     }
 
     #[test]

@@ -1022,6 +1022,8 @@ pub fn run() {
             commands::stores::itch_open_login_browser,
             commands::stores::itch_cancel_login,
             commands::stores::itch_login_api_key,
+            commands::stores::itch_collections,
+            commands::stores::itch_collection_games,
             commands::stores::steam_test,
             commands::stores::steam_save,
             commands::stores::steam_remove_key,

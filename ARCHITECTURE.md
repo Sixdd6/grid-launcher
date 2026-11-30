@@ -380,7 +380,11 @@ Modules as declared in `src/lib.rs`:
   only while a wire line is serialized (`wire_text`), and it never logs a request or a
   response. `types` is butlerd's payloads, shared with the e2e fake butler. `list` maps
   owned keys and caves to store entries (claimed games only; HTML5, Flash, non-game pages
-  and pages with no download hidden; an installed cave always shows). `install` is the
+  and pages with no download hidden; an installed cave always shows). `collections` maps
+  a collection's games (`Fetch.Collection.Games`) with the same hide rules and flags each
+  owned / free / installable; the butlerd client reads collections from butler's cache
+  and again fresh when the cache is stale. `ITCH_SCOPES` and `browser_scopes_cover`
+  decide when a browser sign-in is older than the scopes GRID asks for. `install` is the
   install, update and uninstall jobs (`Install.Queue` and `Install.Perform`, its
   `Progress` feeding the Downloads row, `Install.Cancel`, `Uninstall.Perform`), the
   default upload (`pick_default_upload`), and the finalize: a setup program through
@@ -552,6 +556,12 @@ The shell owns *when* things run; grid-core owns *what* they do.
   (`upload_options`, with `PROTON_NOTE` on a Windows build through Proton), the install
   and update jobs, the uninstall (without butler, after a Disconnect, it removes the
   folder and the row itself), Game Settings, and the background `store-notice` cards.
+  The `itch_collections` and `itch_collection_games` commands read collections only
+  after an API-key sign-in (`[stores.itch] signed_in_with`; a browser sign-in answers
+  `needs_api_key` without asking butler), refuse with a fixed `{code, message}`
+  (`ItchCollectionsError`), and keep the collection games in memory so
+  `store_install` installs one the owned list doesn't have. A browser sign-in whose
+  saved `browser_scopes` lack a scope in `ITCH_SCOPES` loads as expired (Sign in again).
   Disconnect calls `Profile.Forget`, stops butler and deletes the whole butler folder.
   No launch hook (an itch row launches as it is), no cloud saves, no DLC and no verify
   (`NO_VERIFY`). In e2e builds `GRID_LAUNCHER_E2E_ITCH_BASE` points every itch.io

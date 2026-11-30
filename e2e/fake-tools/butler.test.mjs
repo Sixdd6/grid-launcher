@@ -281,6 +281,50 @@ test("owned keys page with limit and cursor and carry their games", async () => 
   }
 });
 
+test("collections answer stale from the cache until a fresh call, page, and carry their games", async () => {
+  const dir = fresh();
+  const s = await signedIn(dir);
+  try {
+    assert.deepEqual(await s.c.call("Fetch.ProfileCollections", { profileId: USER_ID }), { items: [], stale: true });
+    const first = await s.c.call("Fetch.ProfileCollections", { profileId: USER_ID, limit: 1, fresh: true });
+    assert.deepEqual(first.items.map((c) => [c.id, c.title, c.gamesCount]), [[51001, "Cozy picks", 5]]);
+    assert.equal(first.items[0].gameIds, undefined);
+    const second = await s.c.call("Fetch.ProfileCollections", { profileId: USER_ID, limit: 1, cursor: first.nextCursor });
+    assert.deepEqual(second.items.map((c) => c.id), [51002]);
+    assert.equal(second.nextCursor, undefined);
+
+    const stale = await s.c.call("Fetch.Collection.Games", { profileId: USER_ID, collectionId: 51001 });
+    assert.equal(stale.stale, true);
+    const games = await s.c.call("Fetch.Collection.Games", { profileId: USER_ID, collectionId: 51001, fresh: true, limit: 50 });
+    assert.deepEqual(games.items.map((g) => [g.gameId, g.position]), [[71001, 1], [71011, 2], [71012, 3], [71013, 4], [71006, 5]]);
+    assert.equal(games.items[2].game.minPrice, 499);
+    assert.equal(games.items[1].game.minPrice, undefined, "a free game has no price");
+    const missing = await s.c.call("Fetch.Collection.Games", { profileId: USER_ID, collectionId: 1, fresh: true }).catch((e) => e);
+    assert.equal(missing.code, CODE_API);
+
+    // A paid game without a key has no files; a free one does.
+    const paid = await s.c.call("Install.GetUploads", { gameId: 71012, profileId: USER_ID }).catch((e) => e);
+    assert.equal(paid.data.apiError.statusCode, 403);
+    const free = await s.c.call("Install.GetUploads", { gameId: 71011, profileId: USER_ID });
+    assert.deepEqual(free.uploads.map((u) => u.id), [81011]);
+  } finally {
+    await stop(s);
+  }
+});
+
+test("collections refuse an OAuth login (no collection:view scope)", async () => {
+  const dir = fresh();
+  const s = await session(dir);
+  try {
+    await s.c.call("Profile.LoginWithOAuthCode", { code: GOOD_CODE, codeVerifier: "v".repeat(43), redirectUri: REDIRECT_URI, clientId: CLIENT_ID });
+    const err = await s.c.call("Fetch.ProfileCollections", { profileId: USER_ID, fresh: true }).catch((e) => e);
+    assert.equal(err.code, CODE_API);
+    assert.deepEqual(err.data.apiError.messages, ["invalid scope"]);
+  } finally {
+    await stop(s);
+  }
+});
+
 test("uploads split by platform: a Windows-only game is all incompatible on Linux", async () => {
   const dir = fresh();
   const s = await signedIn(dir);

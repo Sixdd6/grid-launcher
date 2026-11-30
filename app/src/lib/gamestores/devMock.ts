@@ -254,6 +254,14 @@ export function installDevMock(): void {
     nextItchLogin: (r: FakeItchLogin) => (fake.nextItchLogin = r),
     nextItchKey: (r: FakeItchKey) => (fake.nextItchKey = r),
     itchFinish: () => fake.itchFinish(),
+    // itch.io collections show only after an API-key sign-in:
+    // `__gridFake.itchSignedInWith('api_key')` switches the signed-in way
+    // ('browser' gives `needs_api_key`).
+    itchSignedInWith: (via: 'browser' | 'api_key') => {
+      const status = fake.statuses.itch;
+      status.itch = { signed_in_with: via, hidden: status.itch?.hidden ?? { browser: 0, macos_only: 0, not_game: 0 } };
+      fake.changed();
+    },
     romm: setRomm,
     endSession: () => {
       sessions.splice(0, sessions.length);

@@ -1445,6 +1445,47 @@ export type ItchCard = {
   /** What itch.io lists that GRID hides: browser-only games (HTML5, Flash), macOS-only games, pages that aren't games. */
   hidden: { browser: number; macos_only: number; not_game: number };
 };
+/**
+ * `itchCollections`' answer. `needs_api_key`: signed in through the browser;
+ * itch.io shows collections only to an API-key sign-in. `not_connected`:
+ * signed out, or Sign in again. `collections` is empty unless `ok`.
+ */
+export type ItchCollections = {
+  state: 'ok' | 'needs_api_key' | 'not_connected';
+  collections: ItchCollection[];
+};
+/** One itch.io collection, in itch.io's order (itch.io gives it no cover). */
+export type ItchCollection = {
+  id: number;
+  title: string;
+  /** itch.io's count of every page in it, hidden ones too. */
+  games_count: number;
+};
+/** `itchCollectionGames`' answer: the downloadable games in itch.io's order, and how many pages GRID hides (browser-only, not a game, macOS-only). */
+export type ItchCollectionGames = {
+  collection_id: number;
+  games: ItchCollectionGame[];
+  hidden: number;
+};
+/** One game of an itch.io collection. */
+export type ItchCollectionGame = {
+  /** The game as the library shows it (`itch:<id>`; installed state filled in). Install it with `storeInstall` as usual. */
+  game: StoreGame;
+  /** In the owned library (a download key), or installed. */
+  owned: boolean;
+  /** No price. */
+  free: boolean;
+  /** Owned or free. A paid game the user doesn't own is `false`: offer "Buy on itch.io" (`store_url`). */
+  installable: boolean;
+  /** The game's itch.io page. */
+  store_url: string;
+};
+/**
+ * Why `itchCollections` / `itchCollectionGames` refused (the promise rejects
+ * with `{code, message}`; the message is GRID's own words).
+ */
+export type ItchCollectionsCode = 'not_connected' | 'needs_api_key' | 'network' | 'butler_failed' | 'other';
+export type ItchCollectionsError = { code: ItchCollectionsCode; message: string };
 /** Steam's part of `StoreStatus` (Phase 4). Never the Web API key, nor any part of it. */
 export type SteamCard = {
   /** The Steam client line (`/usr/bin/steam`, `Flatpak (com.valvesoftware.Steam)`); `''` = Steam not found. */
@@ -2051,6 +2092,11 @@ export const api = {
   itchCancelLogin: () => invoke<void>('itch_cancel_login'),
   /** itch.io: signs in with a pasted API key. Never echoed back. Rejects with an `ItchLoginError` (`key_rejected`, `key_network`, …). */
   itchLoginApiKey: (key: string) => invoke<void>('itch_login_api_key', { key }),
+  /** itch.io: the user's collections, or why GRID can't show them (`needs_api_key` after a browser sign-in). Rejects with an `ItchCollectionsError`. */
+  itchCollections: () => invoke<ItchCollections>('itch_collections'),
+  /** itch.io: one collection's downloadable games (`fresh`: from itch.io, not butler's cache). Rejects with an `ItchCollectionsError`. */
+  itchCollectionGames: (collectionId: number, fresh: boolean) =>
+    invoke<ItchCollectionGames>('itch_collection_games', { collectionId, fresh }),
   /** TV mode's on-screen keyboard: types `text` into the login page. */
   storeLoginType: (text: string) => invoke<void>('store_login_type', { text }),
   storeSetInstallDir: (source: StoreSource, path: string) =>
