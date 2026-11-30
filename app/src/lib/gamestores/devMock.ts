@@ -7,11 +7,63 @@
 // next Steam Test result. `?tv` in the address starts TV mode instead.
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { DownloadEntry, DriveInfo, GameSession, InstalledGame, RommConnection, RommStatus, SteamTestResult } from '../api';
-import { FAKE_INSTALLERS, FakeStores, NOT_HANDLED, type FakeItchKey, type FakeItchLogin, type FakeScenario, type FakeSource } from './fakeApi';
+import type { DownloadEntry, DriveInfo, GameSession, GameSummary, InstalledGame, RommCollection, RommCollectionKind, RommConnection, RommStatus, SteamTestResult } from '../api';
+import { FAKE_INSTALLERS, FakeStores, NOT_HANDLED, fakeCover, type FakeItchKey, type FakeItchLogin, type FakeScenario, type FakeSource } from './fakeApi';
 
 const GB = 1024 ** 3;
 const now = () => Math.floor(Date.now() / 1000);
+
+const HUES = ['#7a4b9c', '#2f7a6b', '#a5552f', '#36588f', '#8f3650', '#5f7a2f'];
+
+/** A collection's games, shaped like `list_games`'s. Ids 11 and 12 match the
+ *  installed RomM rows below, so the merged grid shows Play on them. */
+function fakeCollectionGames(name: string, count: number): GameSummary[] {
+  return Array.from({ length: count }, (_, i) => {
+    const title = i === 0 ? 'Velvet Static' : i === 1 ? 'Cinder Peaks' : `${name} ${i + 1}`;
+    const cover = fakeCover(title, HUES[i % HUES.length]);
+    return {
+      id: i === 0 ? 11 : i === 1 ? 12 : 5000 + i,
+      name: title,
+      platform_id: 1,
+      path_cover_small: cover,
+      path_cover_large: cover,
+      screenshot_urls: [],
+      fanart_urls: [],
+      platform_display_name: i === 1 ? 'Super Nintendo' : 'PlayStation',
+      genres: [],
+      created_at: '',
+      first_release_date: null,
+      logo_url: '',
+      fs_size_bytes: 0,
+      largest_file_bytes: null,
+    };
+  });
+}
+
+function fakeCollection(id: number, kind: RommCollectionKind, name: string, count: number, extra: Partial<RommCollection> = {}): RommCollection {
+  return {
+    id,
+    kind,
+    name,
+    description: '',
+    rom_count: count,
+    owner: 'player',
+    is_public: false,
+    is_favorite: false,
+    filter_summary: '',
+    covers: fakeCollectionGames(name, Math.min(count, 4)).map((g) => g.path_cover_small ?? ''),
+    ...extra,
+  };
+}
+
+const FAKE_COLLECTIONS: { own: RommCollection[]; public: RommCollection[] } = {
+  own: [
+    fakeCollection(1, 'handmade', 'Favourites', 6, { is_favorite: true }),
+    fakeCollection(2, 'handmade', 'Couch co-op', 3, { description: 'Two pads, one sofa.' }),
+    fakeCollection(1, 'smart', 'Short RPGs', 9, { filter_summary: 'Genre: RPG · HLTB under 10h' }),
+  ],
+  public: [fakeCollection(7, 'handmade', 'Arcade night', 2, { owner: 'friend', is_public: true })],
+};
 
 const UI = {
   theme: 'dark',
@@ -154,6 +206,18 @@ export function installDevMock(): void {
           ].map(([slug, name], i) => ({ id: i + 1, name, slug, rom_count: 10 + i, custom_name: null, display_name: name }))
         : [],
     list_games: () => [],
+    // RomM collections (connect with `__gridFake.romm('connected')`): own
+    // Favourites, a handmade and a smart one, and another user's public one.
+    romm_collections: () =>
+      rommStatus.connection === 'connected'
+        ? { state: 'ok', ...FAKE_COLLECTIONS }
+        : { state: 'not_connected', own: [], public: [] },
+    romm_collection_games: (args) => {
+      const all = [...FAKE_COLLECTIONS.own, ...FAKE_COLLECTIONS.public];
+      const c = all.find((x) => x.kind === args.kind && x.id === Number(args.id));
+      if (rommStatus.connection !== 'connected') throw new Error('not connected');
+      return c ? fakeCollectionGames(c.name, c.rom_count) : [];
+    },
     get_ui_mode: () => ({ mode: tvMode ? 'tv' : 'desktop', started_with_tv: tvMode, fullscreen: false }),
     setup_status: () => ({ needed: false }),
     // `?welcome` opens the first-run welcome (its store rows, itch.io's card in place).

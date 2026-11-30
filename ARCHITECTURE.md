@@ -445,7 +445,13 @@ Modules as declared in `src/lib.rs`:
   `/api/roms` page by `order_by`; `romm::discover` holds Server › Discover's pure rules
   (the preferred platforms, the New releases window and limit, Recently added without
   the coverflow's games, and its platform filters), which always re-filter and re-sort because the server ignores
-  an unknown `order_by`.
+  an unknown `order_by`. `romm::collections` owns RomM collections:
+  `RommClient::collections` joins `/api/users/me`, `/api/collections` and
+  `/api/collections/smart` (a 404 there means no smart collections) and
+  `build_collections` (pure) keeps own-or-public, never virtual, and orders them;
+  `RommClient::collection_games` pages `/api/roms` by `collection_id` or
+  `smart_collection_id` through the same listing as `games` (`games_page_query`), so it
+  returns the same `GameSummary` list. `/api/collections/virtual` is never requested.
 - `secrets` — `Credential`, the `SecretStore`/`RaTokenStore`/`SteamKeyStore` traits (the
   RomM credential, the RetroAchievements token and the Steam Web API key: three
   independent keyring items under one service), and `KeyringStore`, the OS keyring
@@ -659,6 +665,9 @@ The shell owns *when* things run; grid-core owns *what* they do.
     updates, keeps `server_url` and `username`, stays in the shell). Each answers
     `RommStatus`, and every connection change, a 401 included, emits `romm-changed`
     (`RommStatus`). `open_server_page` is the card's Open in browser.
+    `romm_collections` (`RommCollections`; `state: "not_connected"` without a live
+    client) and `romm_collection_games(kind, id)` (`GameSummary[]`, like `list_games`)
+    serve RomM collections; the UI re-asks on `romm-changed`.
   - `commands/welcome.rs` — `welcome_status` (`{ needed }`: `[setup] welcomed` is false)
     and `finish_welcome`.
   - `commands/systems.rs` — `system_platforms` (`systems::merge` over the catalog, the

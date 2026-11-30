@@ -262,6 +262,18 @@ There are three main sections to the application with buttons across the top bar
   emulator is picked.
   Native platforms (games native to this OS, and Windows games run through Proton) and
   the Emulators shelf show neither chip, and their firmware status is never fetched.
+
+  **RomM collections** (2026-11-30). While RomM is connected, GRID shows the signed-in
+  user's RomM collections, handmade and smart, and other users' collections that are
+  public. It never shows RomM's virtual collections (the automatic genre, franchise and
+  similar groups), and never another user's private collection. Order: the user's own
+  first (RomM's Favourites first among them, then by name), then the public ones by
+  other users (by name); names sort without case. A collection shows its name, its game
+  count, its owner, its description and (smart only) RomM's rule summary, with up to
+  four covers: the collection's own cover when the owner set one, else its first games'
+  covers. A collection's games come from RomM in the same form as a platform's, and
+  merge with the installed rows the same way (Install or Play), across platforms. With
+  RomM not connected there are no collections; they reload when RomM connects again.
 - **RomM › Discover** — *removed for now (2026-11-17), pending a rework.* The RomM group
   has no Discover row in desktop or TV mode, nothing opens it (no Open Discover, no Menu ›
   Discover, no Open GRID on) and TV's Search everything went with it; its code stays,
