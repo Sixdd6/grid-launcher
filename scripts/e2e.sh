@@ -82,6 +82,16 @@ STAGE_GROUPS=(
   # with the ! flag and the Retry banner; (d) relaunch after Disconnect:
   # Installed only with the off flag. Its seed runs before every spec.
   "romm-library:specs/romm-library-a.spec.ts specs/romm-library-b.spec.ts specs/romm-library-c.spec.ts specs/romm-library-d.spec.ts"
+  # RomM's Platforms and Collections (RommStorefront README § RomM ›
+  # Platforms and Collections) on the shared fixtures' collections.json, a
+  # fresh profile with Super Mario World installed (seed run once): (a) the
+  # rail's Platforms and Collections rows (yours, the Public caption, the
+  # friend's public one; the private stash and the virtual collection never
+  # show nor are asked for), the Collections overview, a handmade, a smart
+  # and a public collection, Collections folded while one shows; (b) a
+  # relaunch keeps the fold, the Platforms overview, Disconnect falls back
+  # to RomM › Installed.
+  "romm-collections:specs/romm-collections-a.spec.ts specs/romm-collections-b.spec.ts"
   # The `discover` and `open-on` groups are gone with Discover and Open GRID
   # on (removed for now, 2026-11-17, pending the Discover rework).
   # install-c: Settings › Library — change the folder, Start fresh › Leave (Q2).
@@ -164,6 +174,13 @@ STAGE_GROUPS=(
   # relaunches with the mock RomM dropping every request: Can't reach on the
   # rail, RomM › Installed's banner and Retry, the RomM page and Reconnect.
   "tv-romm:specs/tv-romm.spec.ts specs/tv-romm-b.spec.ts"
+  # The same Platforms and Collections in TV mode (TVRommStorefront README
+  # § Library › RomM › Platforms and Collections): (a) a desktop start
+  # connects RomM on the romm-collections profile; (b) --tv: the rail with
+  # its unfocusable PUBLIC caption, A folding Collections, Right into the
+  # tiles, A on a tile opening the collection with focus in its grid, and
+  # the collection headers' chips.
+  "tv-romm-collections:specs/tv-romm-collections-a.spec.ts specs/tv-romm-collections-b.spec.ts"
   # TV mode's Library tab (docs/tv-mode/plan.md P8), RomM not connected
   # (seeded): three installed games on two platforms and a fake Backup drive
   # (<data>/media, like `backups`) with a two-game pack. The rail and its
@@ -898,6 +915,7 @@ seed_script_for_group() {
     # Their systems set to None, so Details' Install brings no emulator.
     install|downloads) printf '%s' "$E2E_DIR/seed/no-emulator-seed.mjs" ;;
     romm-library) printf '%s' "$E2E_DIR/seed/romm-library-seed.mjs" ;;
+    romm-collections|tv-romm-collections) printf '%s' "$E2E_DIR/seed/romm-collections-seed.mjs" ;;
     emulator-catalog) printf '%s' "$E2E_DIR/seed/emulator-catalog-seed.mjs" ;;
     cloud-saves) printf '%s' "$E2E_DIR/seed/cloud-saves-seed.mjs" ;;
     images) printf '%s' "$E2E_DIR/seed/images-seed.mjs" ;;
