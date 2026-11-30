@@ -1,0 +1,33 @@
+/* RomM Platforms and Collections in TV mode (2026-11-30): the Platforms and Collections
+   rows with their chevrons, the nested rows, the Public caption, the overview tiles.
+   The TV itch.io Collections' look (tvitch.css). */
+.ri.trc-row { gap: .35rem; padding-left: 1.2rem; }
+.ri.trc-row .chev { display: inline-flex; width: 1rem; color: var(--text-muted); transition: transform 150ms ease; }
+.ri.trc-row .chev.open { transform: rotate(90deg); }
+.ri.trc-row .holds { color: var(--text-muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ri.trc-row.holds { font-weight: 600; }
+.ri.trc-sub { padding-left: 3.6rem; font-size: .98rem; }
+.trc-mark { display: inline-flex; margin-left: .35rem; color: var(--text-muted); vertical-align: -.1rem; }
+.trc-mark.star { color: var(--warning-text); }
+.ri.trc-sub .trc-mark + .n, .ri.trc-sub .trc-mark:last-of-type { margin-right: 0; }
+.ri-empty.trc-sep { margin: .3rem .9rem 0 3.6rem; padding: .45rem 0 .15rem; border-top: 1px solid var(--line); font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.ri-empty.trc-sep.first { margin-top: 0; border-top: 0; }
+.trc-gh { grid-column: 1 / -1; margin: .4rem 0 0; color: var(--text-h); font-size: 1.25rem; }
+.trc-gh .muted { font-size: 1rem; font-weight: 400; margin-left: .4rem; }
+.trc-noown { grid-column: 1 / -1; margin: .4rem 0 0; color: var(--text-muted); font-size: 1.05rem; }
+.trc-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.4rem; margin-bottom: .6rem; }
+.trc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; padding: .8rem .8rem 1rem; border-radius: 1rem; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-align: left; font: inherit; font-size: 1rem; }
+.trc-tile b { display: flex; align-items: center; color: var(--text-h); font-size: 1.2rem; }
+.trc-tile .muted { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.trc-tile .trc-tsub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trc-tile .trc-warn { color: var(--warning-text); }
+.trc-tile.f { outline: .2rem solid var(--focus); outline-offset: .2rem; transform: scale(1.03); }
+.trc-tile.sk { min-height: 10rem; background: var(--field); }
+.trc-smart { display: inline-flex; align-items: center; gap: .2rem; color: var(--text); font-weight: 600; }
+.trc-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; width: 100%; height: 6rem; margin-bottom: .3rem; border-radius: .6rem; overflow: hidden; background: var(--field); }
+.trc-strip i { display: block; }
+.trc-strip.one, .trc-strip.none { grid-template-columns: 1fr; place-items: center; }
+.trc-strip.one i { width: 100%; height: 100%; }
+.trc-desc { margin: -.2rem 0 0; color: var(--text-muted); font-size: 1rem; }
+.chip.trc-chip { display: inline-flex; align-items: center; gap: .3rem; }
+@media (prefers-reduced-motion: reduce) { .ri.trc-row .chev { transition: none; } .trc-tile.f { transform: none; } }

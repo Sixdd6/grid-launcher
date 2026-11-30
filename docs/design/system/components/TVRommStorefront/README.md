@@ -8,6 +8,8 @@ TV mode with RomM as one optional storefront beside Amazon Games, Epic Games, GO
 
 **Changes 2026-11-17** (user decision): **Discover and Open GRID on are removed until the Discover rework.** Library › RomM has no Discover row (connected: Installed, then the platforms; connecting at startup: Installed only, with the spinner), the Menu has no Discover item, Search everything (Y on Discover) is gone with it, and **Settings › Appearance › Open GRID on** is hidden: TV mode opens on Library › All games with its rail row focused (`[ui] open_on` is still stored and ignored). The sections below that describe Discover, Search everything and Open GRID on are kept for the rework and do not apply now. The prototype no longer shows them.
 
+**Changes 2026-11-30** (user decisions): **Platforms and Collections in the RomM folder**, as on the desktop (RommStorefront § RomM › Platforms and Collections). The folder reads Installed, Emulators, **Platforms** (the platform rows nested under it), **Collections** (your collections, a **Public** caption, other people's public ones). Section **Library › RomM › Platforms and Collections** below. Source: `tvromm_col.js` / `tvromm_col.css`.
+
 TV rules that hold everywhere below:
 - TV flows never send the player to desktop mode. A store's login window, RomM's web page ("Open in browser") and an emulator opened from its System page open over TV mode.
 - Every size is in rem (TV mode's 1/54-of-the-screen-height root), so it reads the same from a couch at 720p, 1080p and 4K.
@@ -15,6 +17,8 @@ TV rules that hold everywhere below:
 - The hint bar shows what each button does now. A control that can't run now is dimmed or disabled: A on it says why in an error card, and the hint bar shows no A for it.
 
 ## Try it
+
+- **Platforms and Collections (2026-11-30):** in the RomM folder, Down to **Platforms** or **Collections** (the overview shows on focus); A opens and closes the list under it, Right goes into the tiles. The collections are the desktop card's. **Menu › Prototype only** adds **Show: Library › RomM › Platforms**, **Show: Library › RomM › Collections** and **Show: a RomM collections state…** (normal, loading collections, no collections, only public collections, collections can't load, this collection is loading, this collection can't load).
 
 Click inside the card, then use the keyboard as a controller (TV mode's README has the full map: arrows, Enter = A, Esc = B, X, Y, Q / E = LB / RB, Z = LT, R = RT, M = Menu, V = View, G = Guide).
 
@@ -83,6 +87,29 @@ Every folder in the rail: **Backup drives** (always shown in TV mode, with "No b
 - [ ] Closed folder holding the selection: selected fill and bar; B / Left from the grid lands on it; A opens it with the row still selected.
 - [ ] Jumps open a closed folder; startup on Discover doesn't.
 - [ ] State shared with desktop and kept across restarts.
+
+### Library › RomM › Platforms and Collections (2026-11-30)
+
+The RommStorefront card's Platforms and Collections for a controller. Words, order, marks, states and decisions are the desktop card's (its decisions 13–24 apply) unless listed here. The model is the TVItchStore card's Collections.
+
+**Rail**
+- In the RomM folder, while RomM is connected: **Installed**, **Emulators**, **Platforms** (chevron, count), the platform rows nested under it (indented one more step), **Collections** (chevron, count), then your collections nested under it, the caption **PUBLIC** (a hairline with small capitals; not focusable, Down skips it), then other people's public collections. Nested collections carry the star (Favourites) and funnel (smart) marks before their count.
+- Focus on Platforms or Collections shows its overview (as focus on any rail row shows its view). **A** opens or closes its nested list (hint "Close" / "Open"); **Right** goes into the overview. Open / closed is remembered with the folders (`grid.railClosed`, ids `romm:platforms` and `romm:collections`, shared with the desktop).
+- Closed while one of its views is on screen: the row wears the selected fill and reads "Platforms · PlayStation" / "Collections · Top rated"; B / Left into the rail lands on it and keeps the view (focus on it doesn't switch to the overview).
+- Collections loading: a spinner in place of the count; can't load: "!"; none: 0. In those states there is no chevron and A goes into the view (like Right).
+- Not connected, Can't reach, Sign-in expired: no Platforms and no Collections row; the selection falls back to RomM › Installed.
+
+**Platforms overview**
+- Header "RomM · Platforms", "9 platforms · 26 games on RomM", a **Settings › Systems** header button. Tiles (A opens the platform and puts focus in its grid, opening the Platforms list): cover strip, name, "3 games on RomM · 1 installed", "No default emulator" (warning colour) when it applies. No hints for Y, LT or RT here.
+
+**Collections overview**
+- Header "RomM · Collections", "6 yours · 3 public · updated 2 min ago", **Refresh** (a header button). A heading **Yours 6**, its tiles; a heading **Public 3 · shared by other people on romm.home.lan**, its tiles. Tiles: own cover or cover strip or the RomM mark, name (+ star), "Smart · 5 games · by admin" / "2 games · Public", then the rule or description (two lines at most). A on a tile opens the collection, opens the Collections list and puts focus in its grid.
+- States, as panels with a button: **No collections yet** · "Collections are lists of games you make in RomM's web app, on any device. Make one there and it shows here after a refresh." · **Refresh**. **Couldn't load your collections** · "GRID couldn't reach romm.home.lan. Check the connection and try again." · **Retry**. Loading: "Loading your RomM collections…" with blank tiles. Only public: "None of your own yet. Collections you make in RomM's web app show here, first." in place of Yours. Nothing sends the player to desktop mode, and there is no Open RomM button (RomM's web app is on "any device").
+
+**A collection**
+- Header "Top rated · RomM collection", "5 games · 4 installed · by admin" (searching: "2 of 5 games match"); the description line (handmade); chips **Smart · Rating 90 or higher**, **Public** (your own public one), **No default emulator: Sega Saturn** (focusable; A opens that System page, or Settings › Systems for a system GRID has no page for, like Atari Jaguar), **1 not shown**, Search (while searching); header buttons **Backup all N…**, **Refresh**; chips **RT Select**, **Y Search**.
+- Covers: RomM covers with platform tags, as RomM › Installed (A Details, X Play / Install). RT selects, Y searches (on-screen keyboard "Search Top rated"). LT does nothing here.
+- States: "Loading Family night…" with blank covers; **Couldn't load Family night** · Retry; **To play next is empty** · "Add games to it in RomM's web app, on any device. They show here after a refresh." · Refresh (someone else's: "admin hasn't added games to it yet."); **SNES classics has no games right now** · "RomM fills it from its rules: Platform is Super Nintendo · Rating 95 or higher. Games show here when they match." · Refresh; "No games in Top rated match "…"" · "Press Y to change the search.". Y and RT do nothing (and aren't hinted) while loading, failed or empty.
 
 ### RomM › Installed
 
@@ -269,6 +296,16 @@ In `TVMode/README.md` (each marked there and pointing here):
 
 In `docs/tv-mode/checklist.md` (81 items, and a note at the top): items 89 and 104 (Server header chips, arriving on Server); 121, 125, 136, 137 (top bar and hint bar); 157–175 (section 6, Server › Discover: kept, moved under Library › RomM); 176 and 191 (Library rail and empty text); 196–208 (section 8, Server platforms: moved under RomM, offline panel gone); 225, 234, 243, 244, 252 and 255 (Settings rail, Open GRID on, Connection, Systems); 326 and 331 (System page and its firmware row); 349 (folder browser's Connect use); 363–365 and 367 (Menu); 392–399 (Connect); 400–401 and 407–408 (Choose your systems' rows and where it returns); 413–417 (Where GRID opens); 437, 448, 456 (backups refused offline); 515–520 (Use without a server); 525–526 (desktop's Where GRID opens). Each is marked "Superseded (RomM storefront, TVRommStorefront)" there.
 
+## Inventory: Platforms and Collections (2026-11-30)
+
+- [ ] Rail: Installed, Emulators, Platforms (A folds, Right enters), nested platforms; Collections (A folds, Right enters), own, PUBLIC caption (skipped by Down), public; star and funnel marks; folds remembered and shared with desktop
+- [ ] Rail: closed holding a platform / a collection ("Platforms · …", "Collections · …"); loading spinner; can't load !; none 0; not connected: rows gone, fallback to Installed
+- [ ] Platforms overview: header, Settings › Systems, tiles, A opens a platform with focus in its grid
+- [ ] Collections overview: Yours / Public headings, tiles, Refresh; loading, none, only public, can't load with Retry
+- [ ] Collection: header count, description, Smart / Public / No default emulator (A opens Systems) / N not shown chips, Backup all N…, Refresh, RT Select, Y Search
+- [ ] Collection covers and states: loading, can't load, empty (yours / someone else's), smart with no games, no search match; Jaguar game page installs
+- [ ] Menu › Prototype only: Show: Library › RomM › Platforms, Show: Library › RomM › Collections, Show: a RomM collections state…
+
 ## Notes for implementers
 
 - The prototype's states come from one `RommStatus` (plan 0.2): `connected`, `unreachable`, `expired`, `not_connected`, `busy`, `installed_count`, `in_rail`. The rail group is `rommRailGroup` (0.8); the TV Library uses the same `STOREFRONT_ORDER` as desktop.
@@ -278,4 +315,5 @@ In `docs/tv-mode/checklist.md` (81 items, and a note at the top): items 89 and 1
 - The Installed banner and the needs-RomM panels are focusable and reachable with Up from the grid / first in the pane; their words come from `romm/words.ts`, shared with desktop. Desktop's words won where the two cards differed (decision 17); this card now uses them, except TV's own buttons, hints and the A-says-why lines.
 - Firmware rows: dimmed action rows, A says why (no A hint). The file list is `firmware_expected`; the report is `LocateReport` (installed / unverified / refused). The TV file browser's file mode is new: multi-pick with ticks, Y checks the folder, Start checks the picks; single mode for the PUP.
 - RomM › Emulators: the rail key is the platform's `platform:<slug>` (`platform:emulators` in the prototype); `rommRailGroup` keeps the Emulators platform (plan 0.3 dropped it) with its own count. Source: `tvromm_emu.js` / `tvromm_emu.css`. Open questions are listed in the desktop card's README.
+- Platforms and Collections (2026-11-30): beyond the desktop decisions, TV adds two of its own (confirm with the user): **(a)** the Platforms and Collections rows both show a view and fold, like TVItchStore's Collections row: focus shows the overview, A folds, Right enters; a closed list holding the open view doesn't switch it on focus. **(b)** The Public caption is not focusable; Down moves from the last own collection straight to the first public one. Source: `tvromm_col.js` / `tvromm_col.css`.
 - Prototype artefacts, not design: the store groups keep the TVStores card's sample installs in the fresh-profile welcome (so they show **off**), and the OSK's key rows are wider than the stage at 1280×800, as in TV mode.

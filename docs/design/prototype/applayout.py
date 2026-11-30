@@ -771,8 +771,11 @@ print('GameStores written', len(st))
 RM_JS = open(os.path.join(HERE, 'romm.js')).read() + '\n' + open(os.path.join(HERE, 'romm_emu.js')).read()
 # 2026-11-16: the rail's storefront groups fold, sit in their own panels and are remembered.
 RM_JS += '\n' + open(os.path.join(HERE, 'railfold.js')).read()
+# 2026-11-30: RomM Collections (own first, then public), desktop.
+RM_JS += '\n' + open(os.path.join(HERE, 'romm_col.js')).read()
 RM_CSS = open(os.path.join(HERE, 'romm.css')).read() + '\n' + open(os.path.join(HERE, 'romm_emu.css')).read()
 RM_CSS += '\n' + open(os.path.join(HERE, 'railfold.css')).read()
+RM_CSS += '\n' + open(os.path.join(HERE, 'romm_col.css')).read()
 rm = st
 rm = sub(rm, 'subtitle="Game stores: GOG (and its offline installers), Epic Games, Amazon Games and Steam in the Library, with Settings › Stores"', 'subtitle="RomM as an optional storefront: a RomM group in the Library, a RomM card in Settings › Game stores, the welcome, and Systems without RomM"')
 rm = sub(rm, '<title>Game stores</title>', '<title>RomM storefront</title>')

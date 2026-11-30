@@ -1,0 +1,50 @@
+  /* RomM Collections (2026-11-30): the Collections row with its own chevron, the
+     collections nested under it with the Public separator, the overview's two groups of
+     tiles and the collection header. The itch.io Collections' look (itch.css). */
+  .g-rail-item.rc-colrow { display: flex; align-items: center; gap: 0; padding: 0 0 0 6px; cursor: pointer; }
+  .rf-rows .g-rail-item.rc-colrow { padding: 0 0 0 6px; }
+  .rc-colchev { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-muted); cursor: pointer; }
+  button.rc-colchev:hover { background: var(--field); color: var(--text-h); }
+  button.rc-colchev:focus-visible, .rc-colbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  button.rc-colchev > span { display: inline-grid; transition: transform 150ms ease; }
+  button.rc-colchev[aria-expanded="true"] > span { transform: rotate(90deg); }
+  .rc-colbtn { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 7px 10px 7px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+  .rc-colbtn .g-rail-label { flex: 1 1 auto; min-width: 0; }
+  .rf-rows .g-rail-item.rc-colsub, .g-rail-item.st-row.rc-colsub { padding-left: 42px; font-size: 12.5px; }
+  .rc-colsub .g-rail-label { flex: 1 1 auto; min-width: 0; }
+  /* The smart funnel and the Favourites star: small, muted, after the name. */
+  .rc-mark { display: inline-grid; place-items: center; flex: none; color: var(--text-muted); }
+  .rc-mark.star { color: var(--warning-text); }
+  .g-rail-item.active .rc-mark { color: inherit; }
+  /* The separator between your collections and other people's public ones: a hairline
+     with a small caption, not a row (no hover, no focus, no count). */
+  .g-rail-item.rc-sep, .rf-rows .g-rail-item.rc-sep { display: flex; align-items: center; gap: 6px; min-height: 0; margin: 4px 8px 0 42px; padding: 4px 0 2px; border-top: 1px solid var(--line); background: none; box-shadow: none; color: var(--text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; cursor: default; }
+  .g-rail-item.rc-sep.first { margin-top: 0; border-top: 0; }
+  .g-rail-item.rc-sep:hover { background: none; }
+  /* The overview: two labelled groups of tiles. */
+  .rc-group { grid-column: 1 / -1; margin-top: var(--gutter); }
+  .rc-group + .rc-group { margin-top: calc(var(--gutter) * 1.6); }
+  .rc-gh { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--text-h); }
+  .rc-gn { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+  .rc-gnote { margin: 2px 0 0; }
+  .rc-noown { grid-column: 1 / -1; margin: var(--gutter) 0 0; padding: 10px 12px; color: var(--text-muted); font-size: 13px; }
+  .rc-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gutter); margin-top: 10px; }
+  .rc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .rc-tile:hover { border-color: var(--line-strong); background: var(--field); }
+  .rc-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .rc-tile b { display: flex; align-items: center; gap: 5px; color: var(--text-h); font-size: 14px; }
+  .rc-tile .note { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .rc-tile .rc-tsub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .rc-tile.st-skel { min-height: 118px; cursor: default; }
+  .rc-smart { display: inline-flex; align-items: center; gap: 3px; color: var(--text); font-weight: 600; }
+  .rc-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 100%; height: 64px; margin-bottom: 4px; border-radius: calc(var(--r-row) - 2px); overflow: hidden; background: var(--field); }
+  .rc-strip i { display: block; }
+  .rc-strip.one, .rc-strip.none { grid-template-columns: 1fr; place-items: center; }
+  .rc-strip.one i { width: 100%; height: 100%; }
+  /* A collection's header: description line, smart chip. No Sort, no Select. */
+  .rc-desc { margin: 2px 0 0; color: var(--text-muted); font-size: 12.5px; }
+  .shead.folded .rc-desc { display: none; }
+  .g-chip-outline.rc-chip { display: inline-flex; align-items: center; gap: 4px; }
+  #lib-head.rc-on .g-toolbar label.g-control:first-of-type, #lib-head.rc-on [data-bk-select] { display: none !important; }
+  .rc-tile .note.rc-warn { color: var(--warning-text); }
+  @media (prefers-reduced-motion: reduce) { button.rc-colchev > span { transition: none; } }
