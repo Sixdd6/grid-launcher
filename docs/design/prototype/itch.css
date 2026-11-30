@@ -13,3 +13,32 @@
   .st-store.it-flash { outline: 2px solid var(--primary); outline-offset: 2px; transition: outline-color 600ms; }
   .rw-body .it-card { border: 0; padding: 0; background: none; }
   .rw-body .it-card .st-store-head { display: none; }
+  /* itch.io Collections (2026-11-29): the Collections row with its own chevron, the
+     collections nested under it, the overview tiles, the toolbar switch and the
+     Free / Not owned tags. */
+  .g-rail-item.it-colrow { display: flex; align-items: center; gap: 0; padding: 0 0 0 6px; cursor: pointer; }
+  .rf-rows .g-rail-item.it-colrow, .g-rail-item.st-row.it-colrow { padding: 0 0 0 6px; }
+  .it-colchev { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-muted); cursor: pointer; }
+  button.it-colchev:hover { background: var(--field); color: var(--text-h); }
+  button.it-colchev:focus-visible, .it-colbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  button.it-colchev > span { display: inline-grid; transition: transform 150ms ease; }
+  button.it-colchev[aria-expanded="true"] > span { transform: rotate(90deg); }
+  .it-colbtn { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 7px 10px 7px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+  .it-colbtn .g-rail-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rf-rows .g-rail-item.it-colsub, .g-rail-item.st-row.it-colsub { padding-left: 42px; font-size: 12.5px; }
+  .g-rail-item.it-colrow.holds { background: var(--selected); box-shadow: inset 3px 0 0 var(--primary); color: var(--text-h); }
+  .it-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gutter); margin-top: var(--gutter); }
+  .it-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .it-tile:hover { border-color: var(--line-strong); background: var(--field); }
+  .it-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .it-tile b { color: var(--text-h); font-size: 14px; }
+  .it-tile.st-skel { min-height: 118px; cursor: default; }
+  .it-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 100%; height: 64px; margin-bottom: 4px; border-radius: calc(var(--r-row) - 2px); overflow: hidden; background: var(--field); }
+  .it-strip i { display: block; }
+  .it-strip.none { grid-template-columns: 1fr; place-items: center; }
+  .g-toolbar .it-unowned { flex: none; white-space: nowrap; }
+  .g-tag.it-free { background: var(--success); color: #fff; letter-spacing: 0.06em; }
+  .g-tag.it-not { background: rgba(12,12,18,.9); color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.45); letter-spacing: 0.06em; }
+  .g-card.it-unowned-card .g-art { filter: saturate(.55); }
+  .it-card .kv dd .small-btn { margin-left: 8px; }
+  @media (prefers-reduced-motion: reduce) { button.it-colchev > span { transition: none; } }

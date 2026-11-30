@@ -523,6 +523,26 @@ html.tv-nocursor, html.tv-nocursor * { cursor: none !important; }
 .tit-wait h1 { margin: 0 0 .8rem; font-size: 1.9rem; color: var(--text-h); }
 .tit-wait p { margin: 0 auto .7rem; max-width: 38rem; color: var(--text); font-size: 1.1rem; line-height: 1.45; }
 .tit-wait p.note { color: var(--text-muted); font-size: 1rem; }
+/* Collections (2026-11-29): the Collections row and its nested collections, the
+   overview tiles, the Free / Not owned tags. */
+.ri.tit-colrow { gap: .35rem; padding-left: 1.2rem; }
+.ri.tit-colrow .chev { display: inline-flex; width: 1rem; color: var(--text-muted); transition: transform 150ms ease; }
+.ri.tit-colrow .chev.open { transform: rotate(90deg); }
+.ri.tit-colrow .holds { color: var(--text-muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ri.tit-colrow .n.warn, .ri .n.warn { color: var(--warning-text); font-weight: 700; }
+.ri.tit-colsub { padding-left: 3.6rem; font-size: .98rem; }
+.tit-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.4rem; }
+.tit-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; padding: .8rem .8rem 1rem; border-radius: 1rem; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-align: left; font: inherit; font-size: 1rem; }
+.tit-tile b { color: var(--text-h); font-size: 1.2rem; }
+.tit-tile.f { outline: .2rem solid var(--focus); outline-offset: .2rem; transform: scale(1.03); }
+.tit-tile.sk { min-height: 10rem; background: var(--field); }
+.tit-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; width: 100%; height: 6rem; margin-bottom: .3rem; border-radius: .6rem; overflow: hidden; background: var(--field); }
+.tit-strip i { display: block; }
+.tit-strip.none { grid-template-columns: 1fr; place-items: center; }
+.tag.tfree { top: .6rem; left: .6rem; background: var(--success); color: #fff; }
+.tag.tnot { top: .6rem; left: .6rem; background: rgba(12,12,18,.9); color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.45); }
+.cv.tit-un .cv-art { filter: saturate(.55); }
+@media (prefers-reduced-motion: reduce) { .ri.tit-colrow .chev { transition: none; } .tit-tile.f { transform: none; } }
 .tit-wait .tit-spin { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--text-h); font-weight: 600; }
 
 </style></head>
@@ -3988,6 +4008,7 @@ function titPage() {
       }
       R.push({ info: 1, label: 'Account', val: esc(s.account) });
       R.push({ info: 1, label: 'Signed in with', sub: 'butler keeps the login in GRID\'s data folder', val: s.via === 'key' ? 'An API key' : 'itch.io in the browser' });
+      if (s.conn === 'ok' && s.via !== 'key') R.push({ label: 'Use an API key', sub: 'Collections need an API key. Your games and installs stay as they are.', fn: titKeyPage });
       R.push({ info: 1, label: 'Games you own', val: s.loading ? '<span class="sspin"></span> Loading…' : sOf('itch').length + ' · ' + sInst(s).length + ' installed · updated ' + s.refreshed });
       R.push({ info: 1, label: 'Not shown', sub: TIT_HIDDEN + '. GRID lists only games it can install.', val: '4' });
       if (s.tool === 'ok') R.push({ info: 1, label: 'Store tool', val: 'butler ' + s.toolVer + ' · installed' });
@@ -4193,6 +4214,189 @@ guideMenu = function () {
     var i = L.gp.push(it) - 1; box.insertAdjacentHTML('beforeend', '<button class="opt" data-f data-k="gp' + i + '" data-gp="' + i + '">' + esc(it[0]) + '</button>');
   });
 };
+/* ---- Collections (designed 2026-11-29): the ItchStore card's Collections for a
+   controller. In the itch.io folder, a **Collections** row under Installed and
+   Available, its collections nested under it. Focus on Collections shows the overview
+   (one tile per collection); A opens and closes the nested list, Right goes into the
+   overview. A collection shows its games in the grid. **LT** shows or hides games you
+   don't own (the header chip says which); off by default, one switch for every
+   collection. A browser sign-in shows a note with **Use an API key**, which opens the
+   itch.io API key page (on-screen keyboard). ---- */
+[
+  { id: 'x1', t: 'Pebble Post', c: 'hsl(140 30% 34%)', free: 1, size: '140 MB', ups: [{ n: 'pebble-post-linux.zip', os: 'linux', ver: '1.0', size: '90 MB' }] },
+  { id: 'x2', t: 'Lumen Drift', c: 'hsl(220 40% 36%)', unowned: 1, size: '1.1 GB', ups: [] },
+  { id: 'x4', t: 'Quiet Orchard', c: 'hsl(80 30% 32%)', unowned: 1, size: '700 MB', ups: [] },
+  { id: 'x5', t: 'Two Moons Jam', c: 'hsl(300 25% 34%)', free: 1, size: '70 MB', ups: [{ n: 'TwoMoons-win.zip', os: 'windows', ver: 'jam', size: '50 MB' }] },
+  { id: 'x6', t: 'Lighthouse 48', c: 'hsl(190 35% 30%)', free: 1, size: '160 MB', ups: [{ n: 'lighthouse48-linux.tar.gz', os: 'linux', ver: '1.1', size: '120 MB' }, { n: 'lighthouse48-win.zip', os: 'windows', ver: '1.1', size: '130 MB' }] },
+  { id: 'x7', t: 'Copper Tide', c: 'hsl(25 45% 34%)', unowned: 1, size: '900 MB', ups: [] },
+  { id: 'x8', t: 'Velvet Static', c: 'hsl(340 35% 34%)', unowned: 1, size: '1.7 GB', ups: [] },
+  { id: 'x9', t: 'Snowline', c: 'hsl(205 20% 42%)', unowned: 1, size: '550 MB', ups: [] }
+].forEach(function (g) { g.s = 'itch'; g.extra = 1; g.builds = g.ups.map(function (u) { return u.os; }).filter(function (o, i, a) { return a.indexOf(o) === i; }); STV.games.push(g); });
+/* Installed and Available hold the games you own (and free ones you installed). */
+sOf = function (sid) { return STV.games.filter(function (g) { return g.s === sid && (!g.extra || g.inst); }); };
+var TIT_COLS = [
+  { id: 'c1', t: 'Cozy picks', items: ['i1', 'i4', 'x1', 'x2', 'i3', 'x4'], hidden: 3 },
+  { id: 'c2', t: 'Game jam gems', items: ['x5', 'x6', 'i5', 'x7'], hidden: 2 },
+  { id: 'c3', t: 'Wishlist', items: ['x2', 'x8', 'x9'], hidden: 0 },
+  { id: 'c4', t: 'Sound kits', items: [], hidden: 5 },
+  { id: 'c5', t: 'Play later', items: [], hidden: 0 }
+].sort(function (a, b) { return a.t.localeCompare(b.t); });
+/* list: '' | 'loading' | 'none' | 'fail'; one: '' | 'loading' | 'fail'; unowned: LT */
+TIT.col = { list: '', one: '', unowned: false };
+STV_BASE.itch.via = 'key'; sst('itch').via = 'key';
+var TIT_FOLD = 'itch:collections';
+S.folds['itch-cols'] = (function () { try { var v = JSON.parse(localStorage.getItem(TRF_KEY) || '[]'); return !(Array.isArray(v) && v.indexOf(TIT_FOLD) >= 0); } catch (e) { return true; } })();
+function titFoldSave() {
+  try { var v = JSON.parse(localStorage.getItem(TRF_KEY) || '[]'); if (!Array.isArray(v)) v = []; v = v.filter(function (x) { return x !== TIT_FOLD; }); if (!S.folds['itch-cols']) v.push(TIT_FOLD); localStorage.setItem(TRF_KEY, JSON.stringify(v)); } catch (e) { /* this session only */ }
+}
+function titCol(id) { return TIT_COLS.filter(function (c) { return c.id === id; })[0]; }
+function titColsKey() { return sst('itch').via === 'key'; }
+function titColAll(c) { return c.items.map(sG); }
+function titColShown(c) { return titColAll(c).filter(function (g) { return TIT.col.unowned || !g.unowned; }); }
+function titColUnowned(c) { return titColAll(c).filter(function (g) { return g.unowned; }).length; }
+function titColView() {
+  var r = S.libRail || ''; if (r === 'st:itch:cols') return { all: 1 };
+  var m = /^st:itch:col:(\w+)$/.exec(r); return m ? { c: titCol(m[1]) } : null;
+}
+function titColFix() {
+  var v = titColView(); if (!v) return;
+  if (sst('itch').conn !== 'ok') { S.libRail = 'st:itch:inst'; return; }
+  if ((v.c && (!titColsKey() || TIT.col.list)) || (!v.c && !v.all)) S.libRail = 'st:itch:cols';
+}
+
+/* ---- the rail ---- */
+var titRailX = libRailHTML;
+libRailHTML = function () {
+  titColFix();
+  var h = titRailX(), at = h.indexOf('data-key="st:itch:avail"');
+  if (at < 0 || sst('itch').conn !== 'ok') return h;
+  var end = h.indexOf('</button>', at) + 9, v = titColView(), key = titColsKey(), L = TIT.col.list, can = key && !L, open = S.folds['itch-cols'] !== false;
+  var holds = v && v.c && !open, sel = (v && v.all) || holds;
+  var n = !key ? '' : L === 'loading' ? '<span class="n"><span class="sspin"></span></span>' : L === 'fail' ? '<span class="n warn">!</span>' : '<span class="n">' + (L === 'none' ? 0 : TIT_COLS.length) + '</span>';
+  var row = '<button class="ri sub tit-colrow' + (sel ? ' sel' : '') + (holds ? ' holds' : '') + '" data-f data-k="r-st:itch:cols" data-onfocus="titColRow" data-key="st:itch:cols"' +
+    (can ? ' data-a="titColFold" data-al="' + (open ? 'Close' : 'Open') + '" aria-expanded="' + open + '"' : ' data-a="railOpen" data-al="Open"') + (holds ? ' data-holds-sel' : '') + '>' +
+    '<span class="chev' + (can && open ? ' open' : '') + '">' + (can ? gIcon('chevronRight', 14) : '') + '</span>Collections' + (holds ? '<span class="holds">· ' + esc(v.c.t) + '</span>' : '') + n + '</button>';
+  if (can && open) row += TIT_COLS.map(function (c) { var k = 'st:itch:col:' + c.id; return railItem(k, esc(c.t), titColShown(c).length, S.libRail === k, 'lib').replace('class="ri', 'class="ri sub tit-colsub'); }).join('');
+  return h.slice(0, end) + row + h.slice(end);
+};
+/* Focus on Collections shows the overview, except when its closed list holds the
+   collection you're in (B / Left into the rail lands there and keeps the view). */
+ONF.titColRow = function (el) { if (el.hasAttribute('data-holds-sel')) return; ONF.lib(el); };
+ACT.titColFold = function () { S.folds['itch-cols'] = !S.folds['itch-cols']; titFoldSave(); repaint(); };
+var titMove = move;
+move = function (dir) { if (dir === 'right' && cur && cur.classList.contains('tit-colrow')) { ACT.railOpen(); return; } return titMove(dir); };
+
+/* ---- the overview and a collection ---- */
+function titColTile(c) {
+  var all = titColAll(c), shown = titColShown(c), un = titColUnowned(c);
+  var strip = all.slice(0, 4).map(function (g) { return '<i style="background:' + g.c + '"></i>'; }).join('');
+  return '<button class="tit-tile" data-f data-k="tc-' + c.id + '" data-a="titOpenCol" data-id="' + c.id + '" data-al="Open"><span class="tit-strip' + (strip ? '' : ' none') + '">' + (strip || smark(sst('itch'), 'lg')) + '</span>' +
+    '<b>' + esc(c.t) + '</b><span class="muted">' + plural(shown.length, 'game') + (!TIT.col.unowned && un ? ' · ' + un + ' you don\'t own' : '') + (c.hidden ? ' · ' + c.hidden + ' not shown' : '') + '</span></button>';
+}
+function titColPaint(v) {
+  var s = sst('itch'), h = $('lib-h'), grid = $('lib-grid');
+  var st = function (o) { return '<div class="sstate' + (o.tone ? ' ' + o.tone : '') + '">' + smark(s, 'lg') + '<h2>' + o.h + '</h2><p>' + o.p + '</p>' + (o.b ? '<div class="btns" data-nav="h">' + o.b + '</div>' : '') + '</div>'; };
+  var B = function (lab, a, pri) { return '<button class="btn' + (pri ? ' pri' : '') + '" data-f data-k="tcb-' + a + '" data-a="' + a + '">' + lab + '</button>'; };
+  h.className = 'vh two';
+  if (v.all) {
+    var L = titColsKey() ? TIT.col.list : 'browser';
+    h.innerHTML = '<div class="vh-top"><h1>itch.io <span class="muted">· Collections</span></h1><span class="cnt">' + (L === 'loading' ? 'Your collections · loading' : L === '' ? plural(TIT_COLS.length, 'collection') + ' · updated ' + s.refreshed : L === 'none' ? 'No collections · updated ' + s.refreshed : 'Your collections on itch.io') + '</span></div>' +
+      '<div class="vh-row" data-nav="h"><span class="sp"></span>' + (L === '' || L === 'none' ? '<button class="btn" data-f data-k="tch-ref" data-a="titColRefresh" data-al="Refresh">Refresh</button>' : '') + '</div>';
+    if (L === 'browser') { grid.innerHTML = st({ h: 'Collections need an API key', p: 'You signed in to itch.io in the browser, and itch.io shares collections only with an API key. Switch to an API key to see your collections here; you type it with the on-screen keyboard. Your games and installs stay as they are.', b: B('Use an API key', 'titColKey', 1) }); return; }
+    if (L === 'loading') { grid.innerHTML = '<p class="note" style="grid-column:1/-1;margin:0"><span class="sspin"></span> Loading your itch.io collections…</p><div class="tit-tiles"><i class="tit-tile sk"></i><i class="tit-tile sk"></i><i class="tit-tile sk"></i></div>'; return; }
+    if (L === 'none') { grid.innerHTML = st({ h: 'No collections yet', p: 'Collections are lists of games you make on itch.io, on any device. Make one there and it shows here after a refresh.', b: B('Refresh', 'titColRefresh', 1) }); return; }
+    if (L === 'fail') { grid.innerHTML = st({ tone: 'err', h: 'Couldn\'t load your collections', p: 'GRID couldn\'t reach itch.io. Check the connection and try again.', b: B('Retry', 'titColRefresh', 1) }); return; }
+    grid.innerHTML = '<div class="tit-tiles">' + TIT_COLS.map(titColTile).join('') + '</div>';
+    return;
+  }
+  var c = v.c, all = titColAll(c), shown = titColShown(c), un = titColUnowned(c), one = TIT.col.one;
+  var list = shown.filter(function (g) { return !S.libQ || g.t.toLowerCase().indexOf(S.libQ.toLowerCase()) >= 0; });
+  var cnt = one === 'loading' ? 'Loading…' : one === 'fail' ? 'An itch.io collection' : TIT.col.unowned ? plural(shown.length, 'game') + (un ? ' · ' + un + ' you don\'t own' : '') + ' · updated ' + s.refreshed : plural(shown.length, 'game') + ' you can install · updated ' + s.refreshed;
+  h.innerHTML = '<div class="vh-top"><h1>' + esc(c.t) + ' <span class="muted">· itch.io collection</span></h1><span class="cnt">' + cnt + '</span></div><div class="vh-row" data-nav="h">' +
+    (c.hidden && !one ? '<span class="chip">' + c.hidden + ' not shown</span>' : '') + (S.libQ ? '<span class="chip">Search: <b>' + esc(S.libQ) + '</b></span>' : '') + '<span class="sp"></span>' +
+    (!one ? '<button class="btn" data-f data-k="tch-ref" data-a="titColRefresh" data-al="Refresh">Refresh</button>' : '') +
+    '<span class="chip">' + gl('LT') + ' Games you don\'t own: <b>' + (TIT.col.unowned ? 'Shown' : 'Hidden') + '</b></span><span class="chip">' + gl('Y') + ' Search</span></div>';
+  if (one === 'loading') { grid.innerHTML = '<p class="note" style="grid-column:1/-1;margin:0"><span class="sspin"></span> Loading ' + esc(c.t) + '…</p><div class="sskel"><i></i><i></i><i></i><i></i><i></i></div>'; return; }
+  if (one === 'fail') { grid.innerHTML = st({ tone: 'err', h: 'Couldn\'t load ' + esc(c.t), p: 'GRID couldn\'t reach itch.io. Check the connection and try again.', b: B('Retry', 'titColRefresh', 1) }); return; }
+  if (!all.length) { grid.innerHTML = c.hidden ? st({ h: 'No games in ' + esc(c.t), p: 'It holds ' + plural(c.hidden, 'item') + ' that aren\'t games GRID can install, like tools or assets.' }) : st({ h: esc(c.t) + ' is empty', p: 'Add games to it on itch.io, on any device. They show here after a refresh.', b: B('Refresh', 'titColRefresh') }); return; }
+  if (!shown.length) { grid.innerHTML = st({ h: 'No games here you can install', p: esc(c.t) + ' has ' + plural(un, 'game') + ' you don\'t own. Press ' + gl('LT') + ' to show ' + (un === 1 ? 'it' : 'them') + ' and buy on itch.io.', b: B('Show games you don\'t own', 'titShowUn', 1) }); return; }
+  grid.innerHTML = list.length ? list.map(function (g) { return scover(g); }).join('') : '<div class="empty"><h2>No games in ' + esc(c.t) + ' match “' + esc(S.libQ) + '”</h2>Press ' + gl('Y') + ' to change the search.</div>';
+}
+var titPaintX = libPaint;
+libPaint = function () { titColFix(); var v = titColView(); if (v) { titColPaint(v); return; } titPaintX(); };
+var titHintsX = TABS.library.hints, titLtX = TABS.library.lt, titYX = TABS.library.y;
+TABS.library.hints = function (el) {
+  var v = titColView(); if (!v) return titHintsX(el);
+  if (v.all || TIT.col.one || !v.c.items.length) return [];
+  return [['Y', 'Search'], ['LT', TIT.col.unowned ? 'Hide games you don\'t own' : 'Show games you don\'t own']];
+};
+function titToggleUn() { TIT.col.unowned = !TIT.col.unowned; toast(TIT.col.unowned ? 'Showing games you don\'t own' : 'Hiding games you don\'t own'); repaint(); }
+TABS.library.lt = function () { var v = titColView(); if (!v) return titLtX && titLtX(); if (v.c && !TIT.col.one && v.c.items.length) titToggleUn(); };
+TABS.library.y = function () { var v = titColView(); if (v && (v.all || TIT.col.one || !v.c.items.length)) return; titYX(); };
+
+/* ---- cards: Free, Not owned; A on a game you don't own opens its itch.io page ---- */
+var titQuickX = sQuick;
+sQuick = function (g) { if (g.unowned) return null; return titQuickX(g); };
+var titCoverX = scover;
+scover = function (g, o) {
+  var h = titCoverX(g, o); if (g.s !== 'itch' || !titColView()) return h;
+  if (g.unowned) return h.replace('data-al="Details"', 'data-al="Buy on itch.io"').replace('class="cv', 'class="cv tit-un').replace('<span class="cv-art">', '<span class="cv-art"><span class="tag tnot">NOT OWNED</span>');
+  if (g.free && !g.inst && !sJob(g)) return h.replace('<span class="cv-art">', '<span class="cv-art"><span class="tag tfree">FREE</span>');
+  return h;
+};
+var titDetX = ACT.sdetails;
+ACT.sdetails = function (el) {
+  var g = sG(el.dataset.sid);
+  if (g && g.unowned) { toast('Opening ' + g.t + ' on itch.io in the browser…', { s: 'It opens over TV mode.' }); return; }
+  titDetX(el);
+};
+var titDetPage = sdetails;
+sdetails = function (g, drv) {
+  var p = titDetPage(g, drv); if (!g.free || g.inst) return p;
+  var r = p.render; p.render = function () { var h = r.apply(this, arguments); return h.replace(/(<b>(Linux|Windows) build<\/b>)/, 'Free on itch.io · installs without buying it<br>$1'); };
+  return p;
+};
+
+/* ---- actions ---- */
+ACT.titOpenCol = function (el) { S.folds['itch-cols'] = true; titFoldSave(); TIT.col.one = ''; S.libRail = 'st:itch:col:' + el.dataset.id; S.libQ = ''; TABS.library._k = 'r-' + S.libRail; rJump(); ACT.railOpen(); };
+ACT.titColRefresh = function () {
+  var v = titColView(), all = v && v.all; if (all) TIT.col.list = 'loading'; else TIT.col.one = 'loading';
+  repaint();
+  setTimeout(function () { if (all) TIT.col.list = ''; else TIT.col.one = ''; sst('itch').refreshed = 'just now'; repaint(); }, 1400);
+};
+ACT.titShowUn = function () { TIT.col.unowned = true; repaint(); };
+ACT.titColKey = function () { titKeyPage(); };
+/* An API key replacing a browser sign-in says so, and offers the collections. */
+var titConnectedX = titConnected;
+titConnected = function (via) {
+  var s = sst('itch');
+  if (s.conn !== 'ok') return titConnectedX(via);
+  s.via = via; TIT.err = null; TIT.keyErr = null; TIT.key = ''; TIT.col.list = '';
+  /* From the Collections note: back on Collections, now with the collections. */
+  if (titColView()) TABS.library._k = 'r-st:itch:cols';
+  toast('itch.io now uses your API key', { s: 'Your collections show in the Library.', act: ['Show', function () { S.pages = []; S.tab = 'library'; S.libRail = 'st:itch:cols'; S.folds['st-itch'] = true; TABS.library._k = 'r-st:itch:cols'; rJump(); }] });
+};
+/* Prototype: the collections' states, from the Menu. */
+function titColStateSheet() {
+  var set = function (fn) { return function () { var s = sst('itch'); s.via = 'key'; TIT.col.list = ''; TIT.col.one = ''; fn(s); repaint(); }; };
+  openSheet({ title: 'Show an itch.io collections state', sub: 'Prototype only', items: [
+    { label: 'Normal', fn: set(function () {}) },
+    { label: 'Loading collections', fn: set(function () { TIT.col.list = 'loading'; }) },
+    { label: 'No collections', fn: set(function () { TIT.col.list = 'none'; }) },
+    { label: 'Signed in with the browser', fn: set(function (s) { s.via = 'browser'; }) },
+    { label: 'Collections can\'t load', fn: set(function () { TIT.col.list = 'fail'; }) },
+    { label: 'This collection is loading', fn: set(function () { TIT.col.one = 'loading'; }) },
+    { label: 'This collection can\'t load', fn: set(function () { TIT.col.one = 'fail'; }) }] });
+}
+var titGuideX = guideMenu;
+guideMenu = function () {
+  titGuideX();
+  var L = S.layers[S.layers.length - 1], box = L && L.el.querySelector('.guide'); if (!box || !L.gp) return;
+  [['Show: Library › itch.io › Collections', function () { S.pages = []; S.tab = 'library'; S.libRail = 'st:itch:cols'; S.folds['st-itch'] = true; TABS.library._k = 'r-st:itch:cols'; rJump(); }], ['Show: an itch.io collections state…', titColStateSheet]].forEach(function (it) {
+    var i = L.gp.push(it) - 1; box.insertAdjacentHTML('beforeend', '<button class="opt" data-f data-k="gp' + i + '" data-gp="' + i + '">' + esc(it[0]) + '</button>');
+  });
+};
+
 /* The card opens on Library › itch.io › Available, with a Paper Fox Run install queued
    behind the running GOG install. */
 function titBoot() {
