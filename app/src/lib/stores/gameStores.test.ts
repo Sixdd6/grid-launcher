@@ -170,11 +170,14 @@ describe('the fake', () => {
       ['Couch co-op', 'handmade'],
       ['Emulators', 'handmade'],
       ['Installed', 'dynamic'],
+      ['Weekend list', 'handmade'],
       ['Hidden games', 'hidden'],
     ]);
-    // The hidden game leaves the handmade collection; Hidden games has it.
+    // The hidden game leaves the handmade collection (counted as not shown); Hidden games has it.
     expect(steam.collections[1].game_keys).toEqual(['steam:9100002', 'steam:9100005']);
-    expect(steam.collections[4].game_keys).toEqual(['steam:9100007']);
+    expect(steam.collections[1].not_shown).toBe(1);
+    expect(steam.collections[2].not_shown).toBe(24);
+    expect(steam.collections[5].game_keys).toEqual(['steam:9100007']);
     expect(steam.hidden_keys).toEqual(fake.library('steam').hidden_keys);
     const gog = fake.handle('store_collections', { source: 'gog' }) as StoreCollections;
     expect(gog.collections.map((c) => [c.name, c.kind])).toEqual([
@@ -184,6 +187,7 @@ describe('the fake', () => {
       ['Hidden games', 'hidden'],
     ]);
     expect(gog.collections[0].game_keys).toEqual(['gog:1004', 'gog:1005', 'gog:1007']);
+    expect(gog.collections[0].not_shown).toBe(1);
     fake.steamUserdataMissing = true;
     expect((fake.handle('store_collections', { source: 'steam' }) as StoreCollections).state).toBe('not_found');
     fake.collectionsFailure.gog = 'network';

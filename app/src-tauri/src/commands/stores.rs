@@ -363,6 +363,9 @@ pub struct StoreCollection {
     pub name: String,
     pub kind: StoreCollectionKind,
     pub game_keys: Vec<String>,
+    /// Members GRID doesn't list (non-Steam shortcuts, apps or products
+    /// that aren't games GRID has, hidden games): "N not shown".
+    pub not_shown: u32,
 }
 
 /// `store_collections`' answer. `collections` and `hidden_keys` are empty
@@ -1356,6 +1359,31 @@ pub async fn store_collections(
             collections_code::UNSUPPORTED,
             COLLECTIONS_UNSUPPORTED,
         )),
+    }
+}
+
+/// GOG.com's library page (Collections' and Hidden games' Open GOG.com):
+/// where tags are set and hidden games unhidden.
+pub const GOG_LIBRARY_URL: &str = "https://www.gog.com/account";
+
+/// Opens the place a store's collections are made and its hidden games
+/// unhidden: Steam's Library in the Steam client, or the GOG.com library
+/// in the browser. `source`: `steam` | `gog`.
+#[tauri::command]
+pub async fn store_open_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+) -> Result<(), String> {
+    match source.as_str() {
+        "steam" => {
+            let steam = state.stores.steam.clone();
+            tokio::task::spawn_blocking(move || steam.open_library())
+                .await
+                .map_err(err)?
+        }
+        "gog" => open_in_browser(&app, GOG_LIBRARY_URL),
+        _ => Err(COLLECTIONS_UNSUPPORTED.to_string()),
     }
 }
 

@@ -87,6 +87,9 @@ pub struct GogCollection {
     pub kind: GogCollectionKind,
     /// GRID's product ids in it, GOG's title order.
     pub ids: Vec<String>,
+    /// Tagged products GRID doesn't list here: hidden games and products
+    /// that aren't in GRID's GOG library. Always 0 for Hidden.
+    pub not_shown: u32,
 }
 
 /// The tags A–Z then Hidden, and the hidden games GRID has.
@@ -251,6 +254,19 @@ pub fn assemble(list: &GogTagList, known: &HashSet<String>) -> GogCollections {
             }
         }
     }
+    let mut unlisted: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for product in list
+        .products
+        .iter()
+        .filter(|p| p.hidden || !known.contains(&p.id))
+    {
+        for tag in &product.tags {
+            unlisted
+                .entry(tag.as_str())
+                .or_default()
+                .insert(product.id.as_str());
+        }
+    }
     let mut seen = HashSet::new();
     let mut collections: Vec<GogCollection> = list
         .tags
@@ -261,6 +277,7 @@ pub fn assemble(list: &GogTagList, known: &HashSet<String>) -> GogCollections {
             name: tag.name.clone(),
             kind: GogCollectionKind::Tag,
             ids: by_tag.remove(tag.id.as_str()).unwrap_or_default(),
+            not_shown: unlisted.get(tag.id.as_str()).map_or(0, |s| s.len() as u32),
         })
         .collect();
     collections.sort_by_cached_key(|c| (c.name.to_lowercase(), c.id.clone()));
@@ -270,6 +287,7 @@ pub fn assemble(list: &GogTagList, known: &HashSet<String>) -> GogCollections {
             name: crate::stores::steam::collections::HIDDEN_NAME.to_string(),
             kind: GogCollectionKind::Hidden,
             ids: hidden.clone(),
+            not_shown: 0,
         });
     }
     GogCollections {
@@ -367,6 +385,21 @@ mod tests {
             ]
         );
         assert_eq!(out.hidden, vec!["30".to_string()]);
+        // Alpha's 99 (not GRID's) and 30 (hidden) are counted, not listed.
+        let not_shown: Vec<(&str, u32)> = out
+            .collections
+            .iter()
+            .map(|c| (c.name.as_str(), c.not_shown))
+            .collect();
+        assert_eq!(
+            not_shown,
+            vec![
+                ("Alpha", 2),
+                ("Empty", 0),
+                ("zebra", 0),
+                ("Hidden games", 0)
+            ]
+        );
         // No hidden game GRID has: no Hidden collection.
         let known: HashSet<String> = ["10"].iter().map(|s| s.to_string()).collect();
         assert!(assemble(&list, &known)

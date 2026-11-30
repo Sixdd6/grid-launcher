@@ -291,6 +291,17 @@ STAGE_GROUPS=(
   # their `// e2e-app-args:` line) on the same seeded profile. The app's HOME
   # is the stage's `home/`, so TV mode's folder browser opens its Downloads.
   "tv-gog:specs/tv-gog-a.spec.ts specs/tv-gog-b.spec.ts"
+  # GOG Collections (GameStores README § Collections: Steam and GOG), seeded
+  # per spec: (collections) the Collections row under Available, the tags A-Z
+  # as GOG.com spells them with their counts, the overview's tiles and the
+  # Galaxy line, a tag's games and its empty state, Lanternfall hidden on
+  # GOG.com (the mock's /__e2e__/hide) and Refresh: Hidden games after a
+  # hairline, the game gone from Available, its search and every tag, the
+  # "1 hidden" chip opening Hidden games, Details' line and Open GOG.com
+  # (recorded in E2E_OPENED_URLS_FILE); it leaves getFilteredProducts broken
+  # for (fail): no tag list cached, "Couldn't load your collections", the
+  # rail's "!", and Retry once the mock answers again.
+  "gog-collections:specs/gog-collections.spec.ts specs/gog-collections-fail.spec.ts"
   # Game stores, Epic (docs/stores-phase2-plan.md "E2E plan") against the
   # mock Epic (mock-romm/mock-epic.mjs: the sign-in page, the launcher
   # redirect and the art at one base through GRID_LAUNCHER_E2E_EPIC_BASE)
@@ -342,6 +353,23 @@ STAGE_GROUPS=(
   "steam:specs/steam-connect.spec.ts specs/steam-secrets.spec.ts"
   "steam-library:specs/steam-library.spec.ts"
   "tv-steam:specs/tv-steam.spec.ts"
+  # Steam Collections (GameStores README § Collections: Steam and GOG), seeded
+  # per spec with the key saved by the spec: no userdata folder for the
+  # account ("Sign in to Steam on this computer", the rail's "!"), then the
+  # fixture's collections file (helpers/steam.ts `installSteamCollections`):
+  # the rail's Favorites (star), A-Z, the dynamic one's funnel and Hidden
+  # games after a hairline; the overview's tiles and counts; Couch co-op's
+  # "2 not shown"; the dynamic collection's chip and line; Signal Lost only in
+  # Hidden games (gone from Available, All games and search; the "1 hidden"
+  # chip and Details' line); Open Steam (the fake client's steam://nav/games);
+  # the fold remembered; a broken file's "Couldn't read" and Retry.
+  "steam-collections:specs/steam-collections.spec.ts"
+  # TV mode's Steam Collections (TVStores README § Collections: Steam and
+  # GOG), seeded per spec: the Steam folder's Collections row and its nested
+  # rows, the overview, A on a tile into the collection's covers, Y Search,
+  # the fold's A, holds, Hidden games with Open Steam, the "1 hidden" chip
+  # and the game page's line, a broken file's "Couldn't read" and Retry.
+  "tv-steam-collections:specs/tv-steam-collections.spec.ts"
   # Game stores, itch.io (docs/stores-itch-plan.md Phase 5) against the mock
   # itch.io (mock-romm/mock-itch.mjs: the OAuth authorize page and the covers
   # through GRID_LAUNCHER_E2E_ITCH_BASE) and the fake butlerd
@@ -939,7 +967,7 @@ seed_script_for_group() {
     gog|gog-*|tv-gog) printf '%s' "$E2E_DIR/seed/gog-seed.mjs" ;;
     epic|epic-*|tv-epic) printf '%s' "$E2E_DIR/seed/epic-seed.mjs" ;;
     amazon|amazon-*|tv-amazon) printf '%s' "$E2E_DIR/seed/amazon-seed.mjs" ;;
-    steam|steam-*|tv-steam) printf '%s' "$E2E_DIR/seed/steam-seed.mjs" ;;
+    steam|steam-*|tv-steam|tv-steam-*) printf '%s' "$E2E_DIR/seed/steam-seed.mjs" ;;
     # Once per group, not per spec (tv-itch excepted): itch-login's later
     # specs restart the app on what the first one left.
     itch|itch-*|tv-itch|tv-itch-collections) printf '%s' "$E2E_DIR/seed/itch-seed.mjs" ;;
@@ -953,7 +981,7 @@ seed_script_for_group() {
 # the run's keyring, but each starts the app on the state its own seed
 # variant writes.
 group_seeds_per_spec() {
-  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-itch || "$1" == itch-rescope ]]
+  [[ "$1" == "library-move" || "$1" == "romm-library" || "$1" == "backups" || "$1" == "tv-startup" || "$1" == "tv-backups" || "$1" == "tv-layout" || "$1" == gog || "$1" == gog-* || "$1" == tv-gog || "$1" == epic || "$1" == epic-* || "$1" == tv-epic || "$1" == amazon || "$1" == amazon-* || "$1" == tv-amazon || "$1" == steam || "$1" == steam-* || "$1" == tv-steam || "$1" == tv-steam-* || "$1" == tv-itch || "$1" == itch-rescope ]]
 }
 
 # Runs every spec of one group against a freshly created data dir and mock.
@@ -1379,6 +1407,11 @@ EOF
       else
         export E2E_ITCH_URL="$DEAD_FORGE_URL"
         unset E2E_FAKE_BUTLER E2E_BUTLER_ARGV_FILE E2E_OPENED_URLS_FILE E2E_BUTLER_SECRETS_FILE E2E_ITCH_GAME_LOG
+      fi
+      # GOG Collections' Open GOG.com: the page the app would open in a
+      # browser is recorded, as itch.io's are.
+      if [[ "$name" == "gog-collections" ]]; then
+        export E2E_OPENED_URLS_FILE="$RUN_DIR/$name/attempt-$attempt/opened-urls.log"
       fi
       if [[ -n "$forge_url" ]]; then
         # wdio.conf.ts forwards both into the app process: the first is what

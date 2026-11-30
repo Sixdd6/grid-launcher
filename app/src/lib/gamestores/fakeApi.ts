@@ -259,11 +259,13 @@ function itchCollectionsRefusal(code: ItchCollectionsCode, message: string): Err
  * leaves out), steam-rom-manager's (empty), the dynamic "Installed" (play
  * state 1: GRID evaluates it from the installed games) and Hidden.
  */
-const FAKE_STEAM_COLLECTIONS: { id: string; name: string; kind: 'favorites' | 'handmade' | 'dynamic'; keys: string[] }[] = [
+const FAKE_STEAM_COLLECTIONS: { id: string; name: string; kind: 'favorites' | 'handmade' | 'dynamic'; keys: string[]; shortcuts?: number }[] = [
   { id: 'favorite', name: 'Favorites', kind: 'favorites', keys: ['steam:9100004', 'steam:9100001'] },
   { id: 'uc-7f3a9c', name: 'Couch co-op', kind: 'handmade', keys: ['steam:9100002', 'steam:9100005', 'steam:9100007'] },
-  { id: 'srm-emulators', name: 'Emulators', kind: 'handmade', keys: [] },
+  // steam-rom-manager's: only non-Steam shortcuts, which GRID doesn't list.
+  { id: 'srm-emulators', name: 'Emulators', kind: 'handmade', keys: [], shortcuts: 24 },
   { id: 'uc-dyn-installed', name: 'Installed', kind: 'dynamic', keys: [] },
+  { id: 'uc-weekend', name: 'Weekend list', kind: 'handmade', keys: [] },
 ];
 /** The games hidden in each store (Steam's Hidden collection, GOG's hidden flag). */
 const FAKE_HIDDEN: Partial<Record<FakeSource, string[]>> = { steam: ['steam:9100007'], gog: ['gog:1008'] };
@@ -782,6 +784,7 @@ export class FakeStores {
     const listed = new Set(games.map((g) => g.key));
     const hidden = new Set(lib.hidden_keys);
     const shown = (keys: readonly string[]) => keys.filter((k) => listed.has(k) && !hidden.has(k));
+    const notShown = (keys: readonly string[]) => keys.length - shown(keys).length;
     const byName = (a: StoreCollection, b: StoreCollection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     const out: StoreCollection[] = [];
     if (source === 'steam') {
@@ -794,16 +797,18 @@ export class FakeStores {
                 .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
                 .map((g) => g.key)
             : shown(c.keys);
-        const entry: StoreCollection = { id: c.id, name: c.name, kind: c.kind, game_keys: keys };
+        const unlisted =
+          c.kind === 'dynamic' ? lib.installed.filter((g) => hidden.has(g.key)).length : notShown(c.keys) + (c.shortcuts ?? 0);
+        const entry: StoreCollection = { id: c.id, name: c.name, kind: c.kind, game_keys: keys, not_shown: unlisted };
         if (c.kind === 'favorites') {
           if (keys.length > 0) out.push(entry);
         } else middle.push(entry);
       }
       out.push(...middle.sort(byName));
     } else {
-      out.push(...FAKE_GOG_TAGS.map((t): StoreCollection => ({ id: t.id, name: t.name, kind: 'tag', game_keys: shown(t.keys) })).sort(byName));
+      out.push(...FAKE_GOG_TAGS.map((t): StoreCollection => ({ id: t.id, name: t.name, kind: 'tag', game_keys: shown(t.keys), not_shown: notShown(t.keys) })).sort(byName));
     }
-    if (lib.hidden_keys.length > 0) out.push({ id: 'hidden', name: 'Hidden games', kind: 'hidden', game_keys: [...lib.hidden_keys] });
+    if (lib.hidden_keys.length > 0) out.push({ id: 'hidden', name: 'Hidden games', kind: 'hidden', game_keys: [...lib.hidden_keys], not_shown: 0 });
     return { state: 'ok', collections: out, hidden_keys: [...lib.hidden_keys] };
   }
 
@@ -1169,6 +1174,10 @@ export class FakeStores {
         return this.itchCollections();
       case 'itch_collection_games':
         return this.itchCollectionGames(Number(args.collectionId));
+      case 'store_open_library':
+        // The dev fake opens nothing: it records where it would go.
+        this.itchOpenedPages.push(String(args.source ?? '') === 'gog' ? 'https://www.gog.com/account' : 'steam://nav/games');
+        return null;
       case 'itch_open_page':
         // The dev fake opens nothing: it records the page.
         this.itchOpenedPages.push(String(args.url ?? ''));

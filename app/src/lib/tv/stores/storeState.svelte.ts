@@ -6,6 +6,7 @@
 import type { DriveStoreGame, StoreSource } from '../../api';
 import { parseStoreRailKey, storeRailKey, type StorePart, type StoreRailKey } from '../../gamestores/rail';
 import { parseItchColKey, type ItchColView } from '../../gamestores/itchCollections';
+import { parseStoreColKey, type StoreColView } from '../../gamestores/storeCollections';
 
 const state = $state<{
   /** The Library's store row on show, or null for the desktop's rail rows. */
@@ -33,6 +34,10 @@ export const tvStores = {
   /** itch.io's Collections (`all`) or one collection on show, else null. */
   get cols(): ItchColView | null {
     return parseItchColKey(state.cols);
+  },
+  /** Steam's or GOG's Collections (`all`) or one collection (Hidden games too) on show, else null. */
+  get storeCols(): StoreColView | null {
+    return parseStoreColKey(state.cols);
   },
   get colsKey(): string | null {
     return state.cols;

@@ -78,6 +78,18 @@
   } from '../../../gamestores/itchCollections';
   import { ensureItchCollections, itchCols } from '../../../stores/itchCollections.svelte';
   import TvItchCollections from '../../stores/TvItchCollections.svelte';
+  import TvStoreCollections from '../../stores/TvStoreCollections.svelte';
+  import {
+    colSearchable,
+    COLS_SOURCES,
+    findStoreCollection,
+    storeColsFallback,
+    storeColsFold,
+    storeColsRail,
+    storeColView,
+    type StoreColsRail,
+  } from '../../../gamestores/storeCollections';
+  import { followStoreCollections, storeCols } from '../../../stores/storeCollections.svelte';
   import TvRommOverview from './romm/TvRommOverview.svelte';
   import TvRommCollection from './romm/TvRommCollection.svelte';
   import { colSearchTitle, colGamesShown, findCollection, rommColId, parseRommColKey, ROMM_COLS_FOLD, ROMM_PLATFORMS_FOLD } from '../../../romm/collections';
@@ -97,8 +109,58 @@
   let storeView = $derived(tvStores.view);
   /** itch.io's Collections or a collection on show (TVItchStore README § Collections), else null. */
   let colsView = $derived(tvStores.cols);
-  /** Any store row is on show: a store's list or itch.io's collections. */
-  let storeAny = $derived(storeView !== null || colsView !== null);
+  /** Steam's or GOG's Collections or a collection on show (TVStores README § Collections: Steam and GOG), else null. */
+  let scView = $derived(tvStores.storeCols);
+  /** Any store row is on show: a store's list or a store's collections. */
+  let storeAny = $derived(storeView !== null || tvStores.colsKey !== null);
+
+  // ---- Steam and GOG › Collections: the row and its collections while the
+  // store can list your games; each store's load once its row can show.
+  $effect(() => {
+    for (const source of COLS_SOURCES) {
+      const st = gameStores.status(source);
+      void st?.connection;
+      void st?.owned;
+      void st?.steam?.key;
+      void st?.tool.state;
+      untrack(() => followStoreCollections(source));
+    }
+  });
+  const storeGameOf = (key: string) => gameStores.game(key);
+  let storeColRails = $derived(
+    new Map<string, StoreColsRail>(
+      COLS_SOURCES.flatMap((source) => {
+        const r = storeColsRail(
+          source,
+          gameStores.status(source),
+          storeCols.state(source),
+          !uiSettings.railGroupClosed(storeColsFold(source)),
+          tvStores.colsKey ?? '',
+          storeGameOf,
+        );
+        return r ? [[source, r] as [string, StoreColsRail]] : [];
+      }),
+    ),
+  );
+  /** The open Steam or GOG collection's grid, for Y (it works only where it lists games). */
+  let scGrid = $derived.by(() => {
+    const v = scView;
+    if (v?.kind !== 'one') return null;
+    const c = findStoreCollection(storeCols.state(v.source), v.id);
+    return c ? storeColView(c, storeGameOf, lib.query) : null;
+  });
+  // A Steam or GOG collection that can't show falls back to Collections; the store unable to list games, to its Installed.
+  $effect(() => {
+    const v = scView;
+    const key = tvStores.colsKey;
+    if (v === null || key === null || !gameStores.loaded) return;
+    const to = storeColsFallback(key, gameStores.status(v.source), storeCols.state(v.source));
+    if (to === key) return;
+    untrack(() => {
+      if (to === `store:${v.source}:installed`) selectLibStore(v.source, 'installed');
+      else selectLibCols(to);
+    });
+  });
 
   // ---- itch.io › Collections: the row and its collections while itch.io is
   // connected; they load once itch.io shows connected.
@@ -483,6 +545,8 @@
     // (tvstores.js `TABS.library.hints`); no sort. RomM: Installed Y, LT
     // and RT, a platform Y and RT.
     hints: () => {
+      // Steam's and GOG's: Y Search in a collection that lists games; the overview, none.
+      if (scView) return colSearchable(scGrid) ? [{ button: 'Y', label: 'Search' }] : [];
       // A collection that lists games: Y Search and LT (games you don't own); the overview, none.
       if (colsView) return colControls ? [{ button: 'Y', label: 'Search' }, { button: 'LT', label: ITCH_UNOWNED_TV.hint(showUnowned) }] : [];
       if (tvStores.view) return backupInstalled() ? [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }] : [{ button: 'Y', label: 'Search' }];
@@ -498,6 +562,7 @@
       ];
     },
     get y() {
+      if (scView) return colSearchable(scGrid) ? search : undefined;
       if (colsView) return colControls ? search : undefined;
       if (rommKey === 'romm:installed') return () => searchRomm(INSTALLED_SEARCH_TITLE);
       if (emulatorsView) return emulatorsReady ? () => searchRomm(EMULATORS_SEARCH_TITLE) : undefined;
@@ -510,12 +575,13 @@
       return search;
     },
     get lt() {
+      if (scView) return undefined;
       if (colsView) return colControls ? toggleUnowned : undefined;
       if (rommKey !== null) return rommKey === 'romm:installed' && !emulatorsView ? sortList : undefined;
       return tvStores.view ? undefined : sortList;
     },
     get rt() {
-      if (colsView) return undefined;
+      if (colsView || scView) return undefined;
       if (rommOverview || (rommRow?.kind === 'collection' && !rommColGames)) return undefined;
       if (rommKey !== null) return emulatorsView ? undefined : selToggle;
       return tvStores.view && !backupInstalled() ? undefined : selToggle;
@@ -558,7 +624,7 @@
         {/each}
       {/if}
     </div>
-    <TvStoreRail onSelect={selectLibStore} romm={rommGroup ? rommRail : undefined} cols={colsRail} onSelectCols={selectLibCols} />
+    <TvStoreRail onSelect={selectLibStore} romm={rommGroup ? rommRail : undefined} cols={colsRail} storeCols={storeColRails} onSelectCols={selectLibCols} />
   </TvRail>
   <div class="main">
     {#if rommKey === 'romm:installed'}
@@ -578,6 +644,10 @@
     {:else if rommKey !== null && rommRow}
       {#key rommKey}
         <TvRommPlatform {catalog} row={rommRow} />
+      {/key}
+    {:else if scView}
+      {#key tvStores.colsKey}
+        <TvStoreCollections view={scView} query={lib.query} />
       {/key}
     {:else if colsView}
       {#key tvStores.colsKey}

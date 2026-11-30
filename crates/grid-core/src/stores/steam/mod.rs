@@ -274,6 +274,9 @@ pub enum SteamLink {
     Uninstall(u32),
     Validate(u32),
     Run(u32),
+    /// Steam's Library (`steam://nav/games`): where collections are made
+    /// and hidden games unhidden (Library › Steam › Collections).
+    Library,
 }
 
 impl SteamLink {
@@ -291,6 +294,7 @@ impl fmt::Display for SteamLink {
             SteamLink::Uninstall(id) => write!(f, "steam://nav/games/details/{id}"),
             SteamLink::Validate(id) => write!(f, "steam://validate/{id}"),
             SteamLink::Run(id) => write!(f, "steam://rungameid/{id}"),
+            SteamLink::Library => write!(f, "steam://nav/games"),
         }
     }
 }

@@ -13,6 +13,7 @@
   import { drives } from '../../stores/drives.svelte';
   import { anyStoreGame, itchCols } from '../../stores/itchCollections.svelte';
   import { freeToInstall, ITCH_FREE_LINE } from '../itchCollections';
+  import { hiddenDetailsLine, isColsSource } from '../storeCollections';
   import { gameStores } from '../../stores/gameStores.svelte';
   import { installed, refresh as refreshInstalled } from '../../stores/installed.svelte';
   import { sessions } from '../../stores/sessions.svelte';
@@ -169,6 +170,10 @@
     game
       ? [
           // "Free on itch.io · installs without buying it": a free collection game you don't own.
+          // "Hidden in Steam · shows only in Collections › Hidden games": a game hidden in the store.
+          ...(isColsSource(game.source) && gameStores.isHidden(game.key)
+            ? [{ kind: 'meta' as const, text: hiddenDetailsLine(game.source), testId: 'store-detail-hidden' }]
+            : []),
           ...(freeToInstall(colEntry, game) ? [{ kind: 'meta' as const, text: ITCH_FREE_LINE, testId: 'store-detail-itch-free' }] : []),
           ...storeLines(
             { game, status, job, playing, confirm, drive: driveCtx },

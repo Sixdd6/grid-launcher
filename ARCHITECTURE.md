@@ -972,7 +972,16 @@ existed; a Disconnect or a 401 no longer leaves the shell.
   reloads them on store activity; the "show games you don't own" switch is
   `[ui] itch_show_unowned` and the Collections fold is `itch:collections` in
   `rail_closed`. Buy on itch.io goes through `itch_open_page`, which opens only itch.io
-  addresses. `lib/settings/StoresPage.svelte` is Settings › Stores;
+  addresses. Steam's and GOG's Collections and Hidden games: `gamestores/storeCollections.ts`
+  is the pure half (rail keys `store:<steam|gog>:collections` /
+  `store:<steam|gog>:collection:<encoded id>`, the rows with their marks and the
+  hairline before Hidden games, overview tiles and panels, a collection's states, the
+  "N hidden" chip and the words for both modes), `lib/stores/storeCollections.svelte.ts`
+  reads `store_collections` and reloads on store activity (GOG's Refresh waits for the
+  owned list, which brings the tags); the folds are `steam:collections` and
+  `gog:collections`. Open Steam / Open GOG.com go through `store_open_library`. The
+  overview tile (`desktop/CollectionTile.svelte`) and TV's Collections rail row
+  (`tv/stores/TvColsRail.svelte`) serve itch.io too. `lib/settings/StoresPage.svelte` is Settings › Stores;
   it is Settings › Game stores, with its cards in `STOREFRONT_ORDER` and
   the RomM card in `lib/settings/RommCard.svelte` (pure half `rommCard.ts`). **Removed:**
   `lib/settings/ConnectionPage.svelte` with `connection.ts` (Settings › Connection);

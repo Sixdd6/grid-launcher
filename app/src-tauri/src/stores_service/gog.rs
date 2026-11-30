@@ -955,6 +955,7 @@ impl GogStore {
                         GogCollectionKind::Hidden => StoreCollectionKind::Hidden,
                     },
                     game_keys: gog_keys(&c.ids),
+                    not_shown: c.not_shown,
                 })
                 .collect(),
             hidden_keys: gog_keys(&found.hidden),

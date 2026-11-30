@@ -35,6 +35,9 @@
     steamRecheck,
   } from './storeActions';
   import { canBackup } from '../../gamestores/marks';
+  import { hiddenChip, isColsSource, storeHiddenKey } from '../../gamestores/storeCollections';
+  import { openStoreColTv } from './storeColsTv';
+  import TvIcon from '../ui/TvIcon.svelte';
   import { gogSelSummary, tvChips, tvCountLine, tvHeaderActions, tvNoMatch, tvPanel, tvQuick, tvViewTitle, type PanelAct } from './storeWords';
 
   let { source, part, query }: { source: StoreSource; part: StorePart; query: string } = $props();
@@ -49,6 +52,8 @@
   let panel = $derived(status ? tvPanel(status, part, all) : null);
   let acts = $derived(status ? tvHeaderActions(status, part, all.length) : null);
   let title = $derived(status ? tvViewTitle(status, part) : null);
+  /** Steam's and GOG's: "1 hidden" after the account chip; A opens Hidden games (TVStores README § Hidden games). */
+  let hidChip = $derived(isColsSource(source) ? hiddenChip(source, part, gameStores.hiddenGames(source)) : null);
 
   // ---- Select mode in GOG › Installed (user decision 2026-11-13): a
   // store whose games can go on a backup drive (GOG; not Epic Games).
@@ -110,11 +115,16 @@
       <span class="cnt" data-testid="tv-lib-count">{tvCountLine(status, part, games.length, nowSeconds)}</span>
     </div>
     <div class="vh-row" data-nav="h" id="store-h-row">
-      {#each tvChips(status, part) as c (c.key)}
+      {#each tvChips(status, part) as c, i (c.key)}
         {#if c.signIn}
           <TvChip k="sh-login" warn al="Sign in again" testId="tv-store-chip-login" onA={() => startLogin(source)}>{c.text}</TvChip>
         {:else}
           <TvChip testId={`tv-store-chip-${c.key}`}>{c.text}{#if c.bold}<b>{c.bold}</b>{/if}</TvChip>
+        {/if}
+        {#if i === 0 && hidChip && isColsSource(source)}
+          <TvChip k="sh-hid" al="Open" testId="tv-store-chip-hidden-games" onA={() => void openStoreColTv(storeHiddenKey(source as 'steam' | 'gog'))}
+            ><TvIcon name="eyeOff" px={15} />{hidChip.text}</TvChip
+          >
         {/if}
       {/each}
       {#if query.trim() !== ''}<TvChip testId="tv-lib-search">Search: <b>{query}</b></TvChip>{/if}
