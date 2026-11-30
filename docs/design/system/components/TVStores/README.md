@@ -11,6 +11,7 @@ Click inside the card, then use the keyboard as a controller (TV mode's README h
 - **GOG backups (2026-11-13):** in GOG › Installed, RT turns on Select; A picks covers, X selects all, Y opens the Backup page (Start backs up). **Backup all 3…** sits in the header and **Backup to drive…** on an installed GOG game's page. Library › Couch kit lists Marrowind Keep and Paper Lanterns after its RomM games, with a GOG tag; X on them is Install from drive.
 - **RomM installer archives (2026-11-13):** Server › Windows: X on Grey Meridian (silent), Foxglove (both silent runs fail, so it fails in TV mode with the reason from its log, Retry and Delete installer), Iron Lullaby (unrecognised) and Low Tide Radio (DLC without Pale Summit); Server › Linux: Wren Hollow (.sh). Follow them in Downloads. Foxglove waits behind the other queued installs, so give it a minute. The local-file case is Quarry Nine's installer through Menu › Show: GOG offline installer.
 - **Store pages:** Settings › Stores, then a store. Steam's Test cycles through its results (the row says which comes next).
+- **Collections: Steam and GOG (2026-11-30):** open the **TVItchStore** card (it holds every store and the panelled folders). Down from Steam › Available (or GOG › Available) to **Collections**: the overview shows on focus, A opens and closes the collections under it, Right goes into the tiles. **Menu › Prototype only** adds **Show: Library › Steam › Collections**, **Show: Library › GOG › Collections**, **Show: a Steam collections state…** (normal, reading collections, no collections, no collections with some games hidden, Steam not installed, not signed in to Steam on this PC, couldn't read, no hidden games) and **Show: a GOG collections state…** (the same without the two Steam-only ones; loading tags, couldn't load).
 
 ## Library
 
@@ -83,6 +84,39 @@ The desktop's design with a controller (GameStores README). Epic, Amazon and Ste
 - **A drive's grid:** its GOG games after its RomM games, with a GOG tag; the header count and the rail count include them, and a chip reads "GOG: 2 games". X is **Install from drive** (Play when installed here); A opens the game's page with "From Couch kit" in the header line, **Install from drive**, **Remove from drive…** (confirmed) and how it restores.
 - **Restoring:** a store row "Copying the installer from SAMSUNG T7 30%" then "Running the installer · 60%", or "Copying from SAMSUNG T7 45%"; done "Installed from SAMSUNG T7 · ran its installer · saves restored" / "Copied from SAMSUNG T7 · saves restored", and the card "<game> installed from Couch kit" with Play.
 
+## Collections: Steam and GOG (2026-11-30)
+
+The GameStores card's Collections for a controller, built like itch.io's (`TVItchStore/README.md`) and RomM's (`TVRommStorefront/README.md`) TV Collections. Words, order, counts and states are GameStores' unless listed here. The prototype is in the **TVItchStore** card; source `docs/design/prototype/tvstore_col.js` and `tvstore_col.css`.
+
+**Rail**
+- In the Steam and GOG folders: **Installed**, **Available**, **Collections**, then the rows nested under Collections (indented one more step, each with its count): Steam **Favorites** (star), then A-Z (dynamic ones with the funnel); GOG's tags A-Z as GOG.com spells them; then a hairline and **Hidden games** (eye-off mark) while any game is hidden.
+- Focus on Collections shows the overview. **A** opens or closes the nested list (hint "Close" / "Open"); **Right** goes into the tiles. Open / closed is remembered with the folders (`grid.railClosed`, ids `steam:collections`, `gog:collections`, shared with the desktop).
+- Closed while a collection is open: the row wears the selected fill and reads "Collections · Cozy evenings"; B / Left into the rail lands on it and keeps the collection on screen.
+- Spinner in place of the count while reading / loading; "!" when it can't read or load, when Steam isn't installed, or when Steam never signed in on this PC (A then goes into the panel, like Right). The row is absent while Available is blocked (no key, store tool missing, login expired, not connected).
+
+**Overview**
+- Header (mark) "Steam · Collections", "7 collections · 2 hidden games" (GOG: "5 collections · 1 hidden game · updated 5 min ago"); **Refresh** (a header button).
+- Tiles (A opens): cover strip or the store's mark, name, "3 games · 2 installed · 2 not shown", the Dynamic line and "Steam fills it from its filters."; the Hidden games tile last, after a hairline, "Hidden in Steam. Shown only here." Opening a tile opens the nested list and puts focus in that collection's grid. GOG adds "GRID shows the tags you set on GOG.com. GOG Galaxy's tags stay in the Galaxy app." under the tiles.
+- States, as panels with buttons:
+  - **No collections yet** · Steam: "Collections are lists of games you make in Steam's Library, on any device. Make one there, or mark a game as a favorite, and it shows here after a refresh." GOG: "GRID shows the tags you set on GOG.com as collections. Tag a game in your GOG.com library, on any device, and it shows here after a refresh. GOG Galaxy's tags stay in the Galaxy app." · **Refresh**. (No Open Steam / Open GOG.com here: making a collection is done on another device or in Steam itself.)
+  - No collections but hidden games: "No collections yet. Make one in Steam's Library, on any device, and it shows here after a refresh." then the Hidden games tile.
+  - **Steam isn't installed** · "GRID reads your collections from the Steam client on this PC. Install Steam and sign in once, then press Check again." · **Check again**.
+  - **Sign in to Steam on this PC** · "GRID reads your collections from Steam's files on this PC, and SamPlays hasn't signed in to Steam here yet. Sign in to Steam as SamPlays, then press Check again." · **Check again**, **Open Steam** (card "Opening Steam… · It opens over TV mode.").
+  - **Couldn't read your Steam collections** · "GRID couldn't read Steam's collections file on this PC. Steam may be saving it right now. Try again in a moment." · **Retry**. GOG: **Couldn't load your collections** · "GRID couldn't reach GOG.com. Check the connection and try again." · **Retry**.
+  - Loading: "Reading your Steam collections…" / "Loading your GOG.com tags…" with blank tiles.
+
+**A collection**
+- Header "Cozy evenings · Steam collection" / "BACKLOG · GOG tag", the count line ("3 games · 1 installed"; while searching "1 of 3 games match"); a dynamic one adds the line "Steam fills this collection from its filters. Change them in Steam."; chips **Dynamic** (funnel), **2 not shown**, Search (while searching); **Refresh**; the **Y Search** chip.
+- Covers: the store's own covers (A Details, X Play / Install… / Install in Steam). Hints: A, X, Y Search, Menu. No RT Select, no LT.
+- States: "Weekend list is empty" · "Add games to it in Steam's Library, on any device. They show here after a refresh." (GOG: "Tag games with it in your GOG.com library, on any device. …") · Refresh; "Unplayed puzzles has no games right now" · "Steam fills it from its filters. Games show here when they match." · Refresh; "No games in Nintendo Switch" · "It holds 24 items GRID doesn't list here, like non-Steam shortcuts that Steam ROM Manager adds. GRID shows only Steam games you own."; search "No games in Cozy evenings match "x"" · Press Y to change the search. Y does nothing (and isn't hinted) on the overview or an empty collection.
+
+**Hidden games**
+- Never in All games, Recent, Updates, Installed, Available, another collection or a search outside Hidden games.
+- Header "Hidden games · Steam", "2 games · 1 installed", the line "Hidden in Steam. They don't show anywhere else in GRID. To unhide one, use Manage › Unhide this game in Steam." (GOG: "Hidden on GOG.com. … To unhide one, use Unhide on the game in your GOG.com library."); **Open Steam** / **Open GOG.com** (card "Opening Steam…" / "Opening your GOG.com library in the browser…" · "It opens over TV mode."), **Refresh**.
+- Empty: **No hidden games** · "Games you hide in Steam show here, and nowhere else in GRID." · Refresh.
+- Installed and Available headers: a focusable chip (eye-off) "1 hidden" after the account chip, A opens Hidden games. The game page of a hidden game starts its lines with "Hidden in Steam · shows only in **Collections › Hidden games**".
+- Nothing says to finish anything in desktop mode: unhiding and making collections happen in Steam or on GOG.com, on any device.
+
 ## Inventory checklist
 
 - [ ] Rail folders with ! / off flags, spinner and ! counts
@@ -103,6 +137,10 @@ The desktop's design with a controller (GameStores README). Epic, Amazon and Ste
 - [ ] GOG select mode (RT, A, X, Y, bar, header chip), Backup all N…, Backup to drive… on the game page
 - [ ] Backup page: drives, Installer files / Installed copy rows, installer moved, refusals, skipped, disabled main button
 - [ ] Drive grid GOG covers, counts and chip; drive game page; restore rows and card
+- [ ] Collections (Steam, GOG): rail row and nested rows (Favorites, A-Z, funnel, hairline, Hidden games), fold remembered, holds, spinner and !
+- [ ] Collections overview: tiles, Hidden games tile, GOG Galaxy line, Refresh; states (loading / reading, none, none with hidden, Steam not installed, not signed in here, couldn't read / load)
+- [ ] A collection: header, Dynamic line and chip, not shown chip, covers with A / X, Y Search; empty, dynamic empty, only unlisted items, no match
+- [ ] Hidden games: header line with how to unhide, Open Steam / Open GOG.com, empty; never elsewhere; the "N hidden" chip; the game-page line
 
 ## Decisions made by the designer — confirm with the user
 
@@ -115,3 +153,9 @@ The GameStores card's list applies here too. TV-only:
 5. **The Steam API key** is typed with the on-screen keyboard (masked) in TV mode; pasting is the desktop's job.
 6. **CHANGED 2026-11-13 (user decision):** was "RT (Select) isn't offered in store views". Now RT is Select in GOG › Installed (for backups), matching the desktop; other store views still have none.
 7. **CHANGED 2026-11-13 (user decision):** was "a Windows installer's setup window (from a RomM archive or a drive restore) opens over TV mode and needs a mouse or keyboard". Replaced by #3's silent-only rule for RomM archives, local files and drive restores.
+
+Collections: Steam and GOG (2026-11-30; beyond the user's decisions):
+
+8. **The TV No collections panel has only Refresh** (the desktop adds Open Steam / Open GOG.com): making a collection is easiest on a phone or in Steam; the copy says "on any device". Hidden games and "not signed in" keep **Open Steam** / **Open GOG.com**, which open over TV mode.
+9. **"this PC"** in TV copy where the desktop says "this computer", as TV mode does elsewhere.
+10. **Everything else is GameStores' Collections decisions 25-39.**

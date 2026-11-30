@@ -90,6 +90,9 @@ open(os.path.join(d, 'preview.html'), 'w').write(TVR)
 # keyboard), the Build choice and the game page. Opens on Library › itch.io › Available.
 IT_CSS = open(os.path.join(HERE, 'tvitch.css')).read()
 IT_JS = open(os.path.join(HERE, 'tvitch.js')).read()
+# 2026-11-30: Steam and GOG Collections (Favorites, collections, GOG.com tags, Hidden games).
+IT_CSS += '\n' + open(os.path.join(HERE, 'tvstore_col.css')).read()
+IT_JS += '\n' + open(os.path.join(HERE, 'tvstore_col.js')).read()
 TVI = TVR
 TVI = sub(TVI, 'subtitle="TV mode with RomM as an optional storefront: the welcome, the RomM group in the Library, RomM in Settings › Game stores, and Systems without RomM.', 'subtitle="TV mode with itch.io: the itch.io group in the Library, signing in through the browser or with an API key in Settings › Game stores › itch.io, and the Build choice.')
 TVI = sub(TVI, '<title>TV mode: RomM storefront</title>', '<title>TV mode: itch.io</title>')

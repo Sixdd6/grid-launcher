@@ -12,6 +12,7 @@ Keyboard stands in for a controller: arrows, Enter = A, Esc = B, M = Menu (Start
 - **API key:** on the itch.io page, A on **Use an API key instead**, A on **API key** (the on-screen keyboard; a physical keyboard types straight in, Enter is Done), then Start (**Connect**). The page's **Prototype: next key** row cycles accepted / not accepted / can't reach itch.io.
 - **Install:** Paper Fox Run, Hollow Bell (pick the Windows build to see the setup note), Glasswing, Saltmarsh Radio (fails in Downloads: no silent mode).
 - **Collections:** Down from itch.io › Available to **Collections** (the overview shows on focus); A opens and closes the collections under it, Right goes into the tiles. The collections are ItchStore's (Cozy picks, Game jam gems, Play later, Sound kits, Wishlist). In a collection, **LT** (Z on a keyboard) shows or hides games you don't own. **Menu › Prototype only** adds **Show: Library › itch.io › Collections** and **Show: an itch.io collections state…** (normal, loading collections, no collections, signed in with the browser, collections can't load, this collection is loading, this collection can't load).
+- **Steam and GOG Collections (2026-11-30):** Down from Steam › Available or GOG › Available to **Collections**; **Menu › Prototype only** adds the Steam and GOG Collections views and states. The spec is in `TVStores/README.md` › "Collections: Steam and GOG"; source `tvstore_col.js` and `tvstore_col.css`.
 
 ## Collections
 

@@ -1,0 +1,34 @@
+  /* Steam and GOG Collections (2026-11-30): the Collections row with its own chevron,
+     the nested collections, the hairline before Hidden games, the overview tiles and
+     the quiet "N hidden" chip. The itch.io and RomM Collections' look; tiles sit on
+     the panel floor so they stay readable over background art. */
+  .g-rail-item.sc-colrow, .rf-rows .g-rail-item.sc-colrow { display: flex; align-items: center; gap: 0; padding: 0 0 0 6px; cursor: pointer; }
+  .sc-colchev { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-muted); cursor: pointer; }
+  button.sc-colchev:hover { background: var(--field); color: var(--text-h); }
+  button.sc-colchev:focus-visible, .sc-colbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  button.sc-colchev > span { display: inline-grid; transition: transform 150ms ease; }
+  button.sc-colchev[aria-expanded="true"] > span { transform: rotate(90deg); }
+  .sc-colbtn { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 7px 10px 7px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+  .sc-colbtn .g-rail-label { flex: 1 1 auto; min-width: 0; }
+  .rf-rows .g-rail-item.sc-colsub, .g-rail-item.st-row.sc-colsub { padding-left: 42px; font-size: 12.5px; }
+  .sc-colsub .g-rail-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The hairline before Hidden games: not a row (no hover, no focus, no caption). */
+  .g-rail-item.sc-sep, .rf-rows .g-rail-item.sc-sep { min-height: 0; height: 0; margin: 3px 8px 3px 42px; padding: 0; border-top: 1px solid var(--line); background: none; box-shadow: none; cursor: default; }
+  .g-rail-item.sc-sep.first { display: none; }
+  .g-rail-item.sc-sep:hover { background: none; }
+  .sc-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gutter); margin-top: var(--gutter); }
+  .sc-tiles.sc-hidrow { margin-top: calc(var(--gutter) * 1.4); padding-top: calc(var(--gutter) * 1.4); border-top: 1px solid var(--line); }
+  .sc-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .sc-tile:hover { border-color: var(--line-strong); background: linear-gradient(var(--field), var(--field)), var(--panel); }
+  .sc-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sc-tile b { display: flex; align-items: center; gap: 5px; color: var(--text-h); font-size: 14px; }
+  .sc-tile .note { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .sc-tile.st-skel { min-height: 118px; cursor: default; background: linear-gradient(var(--field), var(--field)), var(--panel); }
+  .sc-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 100%; height: 64px; margin-bottom: 4px; border-radius: calc(var(--r-row) - 2px); overflow: hidden; background: var(--field); }
+  .sc-strip i { display: block; }
+  .sc-strip.none { grid-template-columns: 1fr; place-items: center; }
+  .sc-tile.hid .sc-strip i { filter: saturate(.55); }
+  .sc-foot { grid-column: 1 / -1; justify-self: start; margin: var(--gutter) 0 0; padding: 6px 10px; border-radius: var(--r-row); background: var(--panel); }
+  .g-chip-outline.sc-hidchip { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+  .g-chip-outline.sc-hidchip:hover { color: var(--text-h); }
+  @media (prefers-reduced-motion: reduce) { button.sc-colchev > span { transition: none; } }
