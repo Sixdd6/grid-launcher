@@ -1490,6 +1490,48 @@ export type ItchCollectionGame = {
  */
 export type ItchCollectionsCode = 'not_connected' | 'needs_api_key' | 'network' | 'butler_failed' | 'key_limited' | 'other';
 export type ItchCollectionsError = { code: ItchCollectionsCode; message: string };
+/** The stores `storeCollections` answers for. */
+export type CollectionsSource = 'steam' | 'gog';
+/**
+ * `storeCollections`' answer. `not_connected`: the store isn't connected in
+ * GRID. `not_found` (Steam): the Steam client, or the account's `userdata/`
+ * folder, isn't on this computer. `collections` and `hidden_keys` are empty
+ * unless `ok`.
+ */
+export type StoreCollections = {
+  state: 'ok' | 'not_connected' | 'not_found';
+  /**
+   * Steam: Favorites, then handmade and dynamic A–Z, then Hidden games.
+   * GOG: tags A–Z, then Hidden games. An empty Favorites or Hidden games is
+   * left out; an empty handmade collection or tag stays.
+   */
+  collections: StoreCollection[];
+  /** The same keys as the store's `StoreLibrary.hidden_keys`. */
+  hidden_keys: string[];
+};
+/**
+ * `favorites` (Steam), `handmade` (a Steam collection filled by hand, or by
+ * steam-rom-manager), `dynamic` (a Steam dynamic collection GRID evaluated),
+ * `tag` (a GOG tag), `hidden` (the games hidden in the store).
+ */
+export type StoreCollectionKind = 'favorites' | 'handmade' | 'dynamic' | 'tag' | 'hidden';
+/** One collection. Every key is a game in the store's `storeLibrary`; a hidden game is only in `hidden`. */
+export type StoreCollection = {
+  /** The store's own id (Steam `favorite`, `hidden`, `uc-…`, `srm-…`; a GOG tag id; `hidden`). Opaque. */
+  id: string;
+  /** Steam's or GOG's name; GRID's "Favorites" and "Hidden games" for those two. */
+  name: string;
+  kind: StoreCollectionKind;
+  /** GRID's game keys (`steam:<appid>`, `gog:<id>`): Steam's order for a handmade collection, title order otherwise. */
+  game_keys: string[];
+};
+/**
+ * Why `storeCollections` refused (the promise rejects with `{code, message}`;
+ * the message is GRID's own words). `unreadable`: Steam's collections file
+ * didn't parse, or GOG sent something that isn't the tag list.
+ */
+export type StoreCollectionsCode = 'unreadable' | 'network' | 'login_expired' | 'unsupported';
+export type StoreCollectionsError = { code: StoreCollectionsCode; message: string };
 /** Steam's part of `StoreStatus` (Phase 4). Never the Web API key, nor any part of it. */
 export type SteamCard = {
   /** The Steam client line (`/usr/bin/steam`, `Flatpak (com.valvesoftware.Steam)`); `''` = Steam not found. */
@@ -1541,7 +1583,19 @@ export type StoreGame = {
   /** itch.io only, installed games only: the installed build was a setup program GRID ran. */
   via_installer?: boolean;
 };
-export type StoreLibrary = { status: StoreStatus; installed: StoreGame[]; available: StoreGame[] };
+export type StoreLibrary = {
+  status: StoreStatus;
+  installed: StoreGame[];
+  available: StoreGame[];
+  /**
+   * Steam and GOG: the keys of the games in `installed` / `available` the user
+   * hid in the store (Steam's Hidden collection, GOG's hidden games). They stay
+   * in the lists so Details, launch and the Hidden games collection find them;
+   * every normal view leaves them out (`gameStores` does it in one place).
+   * Empty for the other stores (absent from an older backend: read as empty).
+   */
+  hidden_keys: string[];
+};
 export type StoreVersionOption = {
   platform: StorePlatform;
   recommended: boolean;
@@ -2096,6 +2150,13 @@ export const api = {
   itchCancelLogin: () => invoke<void>('itch_cancel_login'),
   /** itch.io: signs in with a pasted API key. Never echoed back. Rejects with an `ItchLoginError` (`key_rejected`, `key_network`, …). */
   itchLoginApiKey: (key: string) => invoke<void>('itch_login_api_key', { key }),
+  /**
+   * Steam or GOG: the store's collections and hidden games. Steam's are read
+   * from the Steam client's files on every call; GOG's tags come with each
+   * owned-list refresh. Ask again on `stores-changed`. Rejects with a
+   * `StoreCollectionsError`.
+   */
+  storeCollections: (source: CollectionsSource) => invoke<StoreCollections>('store_collections', { source }),
   /** itch.io: the user's collections, or why GRID can't show them (`needs_api_key` after a browser sign-in). Rejects with an `ItchCollectionsError`. */
   itchCollections: () => invoke<ItchCollections>('itch_collections'),
   /** itch.io: one collection's downloadable games (`fresh`: from itch.io, not butler's cache). Rejects with an `ItchCollectionsError`. */

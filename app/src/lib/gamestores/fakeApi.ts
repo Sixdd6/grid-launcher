@@ -18,6 +18,9 @@ import type {
   ItchCollectionsCode,
   ItchLoginCode,
   JobFailure,
+  StoreCollection,
+  StoreCollections,
+  StoreCollectionsCode,
   JobPhase,
   StoreBackupPlan,
   StoreCloudState,
@@ -247,6 +250,32 @@ export const FAKE_ITCH_COLLECTIONS: { id: number; title: string; items: FakeColl
 
 /** A refused itch.io collections command (`{code, message}`, an `ItchCollectionsError`). */
 function itchCollectionsRefusal(code: ItchCollectionsCode, message: string): Error & { code: ItchCollectionsCode } {
+  return Object.assign(new Error(message), { code });
+}
+
+/**
+ * Steam's collections in the fake (what the Steam client's cloud-storage file
+ * would hold): Favorites, a handmade one (with a hidden game, which GRID
+ * leaves out), steam-rom-manager's (empty), the dynamic "Installed" (play
+ * state 1: GRID evaluates it from the installed games) and Hidden.
+ */
+const FAKE_STEAM_COLLECTIONS: { id: string; name: string; kind: 'favorites' | 'handmade' | 'dynamic'; keys: string[] }[] = [
+  { id: 'favorite', name: 'Favorites', kind: 'favorites', keys: ['steam:9100004', 'steam:9100001'] },
+  { id: 'uc-7f3a9c', name: 'Couch co-op', kind: 'handmade', keys: ['steam:9100002', 'steam:9100005', 'steam:9100007'] },
+  { id: 'srm-emulators', name: 'Emulators', kind: 'handmade', keys: [] },
+  { id: 'uc-dyn-installed', name: 'Installed', kind: 'dynamic', keys: [] },
+];
+/** The games hidden in each store (Steam's Hidden collection, GOG's hidden flag). */
+const FAKE_HIDDEN: Partial<Record<FakeSource, string[]>> = { steam: ['steam:9100007'], gog: ['gog:1008'] };
+/** GOG's tags in the fake (the user's own, from `getFilteredProducts`). */
+const FAKE_GOG_TAGS: { id: string; name: string; keys: string[] }[] = [
+  { id: '5002', name: 'Co-op', keys: ['gog:1001', 'gog:1003'] },
+  { id: '5001', name: 'backlog', keys: ['gog:1004', 'gog:1005', 'gog:1007', 'gog:1008'] },
+  { id: '5003', name: 'Finished', keys: [] },
+];
+
+/** A refused `store_collections` (`{code, message}`, a `StoreCollectionsError`). */
+function collectionsRefusal(code: StoreCollectionsCode, message: string): Error & { code: StoreCollectionsCode } {
   return Object.assign(new Error(message), { code });
 }
 
@@ -602,6 +631,10 @@ export class FakeStores {
   itchCollectionExtras: StoreGame[] = ITCH_COLLECTION_SEEDS.map(game);
   /** The itch.io pages GRID asked to open (Buy on itch.io, Open itch.io). */
   itchOpenedPages: string[] = [];
+  /** Makes the next `store_collections` for a store refuse with this code (tests, `__gridFake`). */
+  collectionsFailure: Partial<Record<'steam' | 'gog', StoreCollectionsCode>> = {};
+  /** Steam: the client has no `userdata/` folder for the account (`not_found`). */
+  steamUserdataMissing = false;
   /** The next itch.io browser sign-in's and pasted key's outcomes. */
   nextItchLogin: FakeItchLogin = 'ok';
   nextItchKey: FakeItchKey = 'ok';
@@ -720,9 +753,58 @@ export class FakeStores {
     const steam = status.steam ? { ...status.steam, accounts: status.steam.accounts.map((a) => ({ ...a })) } : null;
     // Steam: its rows go on Disconnect, and the Library lists none while the client is missing.
     if (source === 'steam' && (status.connection === 'not_connected' || status.steam?.client_path === '')) {
-      return { status: { ...status, steam, installed_count: 0, installed_bytes: 0 }, installed: [], available: avail };
+      return { status: { ...status, steam, installed_count: 0, installed_bytes: 0 }, installed: [], available: avail, hidden_keys: [] };
     }
-    return { status: { ...status, steam }, installed, available: avail };
+    const listed = new Set([...installed, ...avail].map((g) => g.key));
+    const hidden_keys = status.connection === 'not_connected' ? [] : (FAKE_HIDDEN[source] ?? []).filter((k) => listed.has(k));
+    return { status: { ...status, steam }, installed, available: avail, hidden_keys };
+  }
+
+  /** `store_collections`: Steam's collections or GOG's tags, with the hidden games, matched to the library. */
+  storeCollections(source: string): StoreCollections {
+    if (source !== 'steam' && source !== 'gog') throw collectionsRefusal('unsupported', 'GRID shows collections for Steam and GOG only.');
+    const failure = this.collectionsFailure[source];
+    if (failure) {
+      const words: Record<StoreCollectionsCode, string> = {
+        unreadable: source === 'steam' ? 'GRID couldn’t read your Steam collections. Open Steam so it saves them again, then try again.' : 'GOG didn’t send your tags. Try again later.',
+        network: 'GRID couldn’t reach GOG. Check your connection.',
+        login_expired: 'Your GOG login expired. Sign in to GOG again.',
+        unsupported: 'GRID shows collections for Steam and GOG only.',
+      };
+      throw collectionsRefusal(failure, words[failure]);
+    }
+    const empty = (state: StoreCollections['state']): StoreCollections => ({ state, collections: [], hidden_keys: [] });
+    const status = this.statuses[source];
+    if (status.connection === 'not_connected') return empty('not_connected');
+    if (source === 'steam' && (status.steam?.client_path === '' || this.steamUserdataMissing)) return empty('not_found');
+    const lib = this.library(source);
+    const games = [...lib.installed, ...lib.available];
+    const listed = new Set(games.map((g) => g.key));
+    const hidden = new Set(lib.hidden_keys);
+    const shown = (keys: readonly string[]) => keys.filter((k) => listed.has(k) && !hidden.has(k));
+    const byName = (a: StoreCollection, b: StoreCollection) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    const out: StoreCollection[] = [];
+    if (source === 'steam') {
+      const middle: StoreCollection[] = [];
+      for (const c of FAKE_STEAM_COLLECTIONS) {
+        const keys =
+          c.kind === 'dynamic'
+            ? lib.installed
+                .filter((g) => !hidden.has(g.key))
+                .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+                .map((g) => g.key)
+            : shown(c.keys);
+        const entry: StoreCollection = { id: c.id, name: c.name, kind: c.kind, game_keys: keys };
+        if (c.kind === 'favorites') {
+          if (keys.length > 0) out.push(entry);
+        } else middle.push(entry);
+      }
+      out.push(...middle.sort(byName));
+    } else {
+      out.push(...FAKE_GOG_TAGS.map((t): StoreCollection => ({ id: t.id, name: t.name, kind: 'tag', game_keys: shown(t.keys) })).sort(byName));
+    }
+    if (lib.hidden_keys.length > 0) out.push({ id: 'hidden', name: 'Hidden games', kind: 'hidden', game_keys: [...lib.hidden_keys] });
+    return { state: 'ok', collections: out, hidden_keys: [...lib.hidden_keys] };
   }
 
   /** Replaces one store's games, keeping the others. */
@@ -1081,6 +1163,8 @@ export class FakeStores {
         return null;
       case 'itch_login_api_key':
         return this.itchKey(String(args.key ?? ''));
+      case 'store_collections':
+        return this.storeCollections(String(args.source ?? ''));
       case 'itch_collections':
         return this.itchCollections();
       case 'itch_collection_games':

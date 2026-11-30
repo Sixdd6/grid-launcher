@@ -1,10 +1,15 @@
 {
-  "_comment": "The GOG account the mock-gog server (e2e/mock-romm/mock-gog.mjs) serves: three owned games, one with DLC. Ids are made up; titles are the GameStores card's invented ones. No real product, account or token.",
+  "_comment": "The GOG account the mock-gog server (e2e/mock-romm/mock-gog.mjs) serves: three owned games, one with DLC. Ids are made up; titles are the GameStores card's invented ones. No real product, account or token. `tags` are the user's GOG tags (getFilteredProducts); a product's `tags` lists its tag ids.",
   "user": {
     "user_id": "48628349957132247",
     "username": "sam_plays",
     "email": "sam_plays@example.invalid"
   },
+  "tags": [
+    { "id": "4111", "name": "Weekend" },
+    { "id": "4112", "name": "backlog" },
+    { "id": "4113", "name": "Finished" }
+  ],
   "products": [
     {
       "id": "1207664643",
@@ -23,6 +28,7 @@
       "download_size": 1048576,
       "disk_size": 2097152,
       "languages": ["en-US", "de-DE"],
+      "tags": ["4111"],
       "dlcs": []
     },
     {
@@ -46,6 +52,7 @@
       "download_size": 2097152,
       "disk_size": 4194304,
       "languages": ["en-US"],
+      "tags": ["4112", "4111"],
       "dlcs": [
         { "id": "1453375254", "title": "Lanternfall: Ember Roads", "download_size": 524288 }
       ]
@@ -67,6 +74,7 @@
       "download_size": 1048576,
       "disk_size": 1048576,
       "languages": ["en-US"],
+      "tags": ["4112"],
       "dlcs": []
     }
   ]

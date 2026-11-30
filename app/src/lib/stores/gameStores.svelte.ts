@@ -6,6 +6,13 @@
 // row that ends refreshes its store's library). UI-agnostic: the desktop and
 // TV mode subscribe to the notices and show them their own way.
 //
+// Hidden games (Steam's Hidden collection, GOG's hidden games; the library's
+// `hidden_keys`) are left out here, in one place: `library`, `installed`,
+// `available`, `installedGames` and `updates` never list them, so every
+// desktop and TV view (All games, Recent, Updates, a store's Installed and
+// Available, search, rail counts) skips them. `game(key)` and `hiddenGames`
+// still find them (Details, launch, the Hidden games collection).
+//
 // The API and the event source are injectable (`configureGameStores`) so the
 // tests and the dev-only fake (`gamestores/fakeApi.ts`) drive the same code.
 import { listen as tauriListen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -76,7 +83,26 @@ export function settleBrowserWaits(list: readonly StoreStatus[]): { statuses: St
   return { statuses, waiting };
 }
 
-/** The game with `key` in any loaded library, installed first. */
+/** A library without the games hidden in the store (`hidden_keys`; absent reads as none). */
+export function visibleLibrary(lib: StoreLibrary): StoreLibrary {
+  const hidden = lib.hidden_keys ?? [];
+  if (hidden.length === 0) return lib;
+  const out = new Set(hidden);
+  return {
+    ...lib,
+    installed: lib.installed.filter((g) => !out.has(g.key)),
+    available: lib.available.filter((g) => !out.has(g.key)),
+  };
+}
+
+/** The games of a library that are hidden in the store, installed first. */
+export function hiddenGamesOf(lib: StoreLibrary | null | undefined): StoreGame[] {
+  if (!lib) return [];
+  const hidden = new Set(lib.hidden_keys ?? []);
+  return [...lib.installed, ...lib.available].filter((g) => hidden.has(g.key));
+}
+
+/** The game with `key` in any loaded library, installed first (hidden games too). */
 export function findStoreGame(libraries: Partial<Record<StoreSource, StoreLibrary>>, key: string): StoreGame | null {
   for (const lib of Object.values(libraries)) {
     if (!lib) continue;
@@ -105,21 +131,36 @@ export const gameStores = {
   status(source: StoreSource): StoreStatus | null {
     return state.statuses.find((s) => s.source === source) ?? null;
   },
+  /** The store's library without its hidden games (`hidden_keys` keeps their keys). */
   library(source: StoreSource): StoreLibrary | null {
-    return state.libraries[source] ?? null;
+    const lib = state.libraries[source];
+    return lib ? visibleLibrary(lib) : null;
   },
   installed(source: StoreSource): StoreGame[] {
-    return state.libraries[source]?.installed ?? [];
+    return this.library(source)?.installed ?? [];
   },
   available(source: StoreSource): StoreGame[] {
-    return state.libraries[source]?.available ?? [];
+    return this.library(source)?.available ?? [];
   },
+  /** Any game by key, hidden ones too (Details, launch, a collection's games). */
   game(key: string): StoreGame | null {
     return findStoreGame(state.libraries, key);
   },
-  /** Every installed game of every store that has a rail group (All games, Recent, Updates mix them in). */
+  /** The keys of the games hidden in the store (Steam, GOG; none for the others). */
+  hiddenKeys(source: StoreSource): string[] {
+    return state.libraries[source]?.hidden_keys ?? [];
+  },
+  /** Whether the game with `key` is hidden in its store. */
+  isHidden(key: string): boolean {
+    return Object.values(state.libraries).some((lib) => (lib?.hidden_keys ?? []).includes(key));
+  },
+  /** The store's hidden games, installed first (the Hidden games collection shows them). */
+  hiddenGames(source: StoreSource): StoreGame[] {
+    return hiddenGamesOf(state.libraries[source]);
+  },
+  /** Every installed game of every store that has a rail group (All games, Recent, Updates mix them in); never a hidden one. */
   get installedGames(): StoreGame[] {
-    return state.statuses.filter(storeShown).flatMap((s) => state.libraries[s.source]?.installed ?? []);
+    return state.statuses.filter(storeShown).flatMap((s) => this.installed(s.source));
   },
   /** Installed store games with an update (Library › Updates counts them). */
   get updates(): StoreGame[] {

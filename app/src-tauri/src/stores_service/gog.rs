@@ -33,6 +33,7 @@ use grid_core::config::{Config, GogConfig};
 use grid_core::library::queue::{DownloadStatus, DownloadsSnapshot, StoreJob};
 use grid_core::library::registry::{InstalledGame, Registry};
 use grid_core::stores::gog::meta::{GogMeta, GogOrigin, GogPlatform};
+use grid_core::stores::gog::tags::{self as gog_tags, GogCollectionKind, GogTagList, GogTagsError};
 use grid_core::stores::gog::{
     CloudState, GogAccount, GogEndpoints, GogInstallOptions, GogInstallRequest, GogJobCtx,
     GogProduct, GogProductDlc, GogService, GogUpdate, SyncMode,
@@ -45,9 +46,11 @@ use tauri::Url;
 
 use super::{default_install_dir, BoxFut, JobCtx, StoreBackend, StoreEvent, StoreShared};
 use crate::commands::stores::{
-    OwnedState, StoreCloudState, StoreConnection, StoreDlc, StoreGame, StoreGameSettings,
-    StoreInstallOptions, StoreInstallRequest, StoreLibrary, StoreLoginEvent, StoreNotice,
-    StoreNoticeAction, StoreSaveConflict, StoreStatus, StoreVersionOption, ToolState, ToolStatus,
+    collections_code, OwnedState, StoreCloudState, StoreCollection, StoreCollectionKind,
+    StoreCollections, StoreCollectionsError, StoreCollectionsState, StoreConnection, StoreDlc,
+    StoreGame, StoreGameSettings, StoreInstallOptions, StoreInstallRequest, StoreLibrary,
+    StoreLoginEvent, StoreNotice, StoreNoticeAction, StoreSaveConflict, StoreStatus,
+    StoreVersionOption, ToolState, ToolStatus,
 };
 use crate::store_auth::LoginSpec;
 
@@ -59,6 +62,11 @@ pub trait GogApi: Send + Sync {
     fn account(&self) -> BoxFut<'_, Result<Option<GogAccount>, StoreError>>;
     fn disconnect(&self) -> io::Result<()>;
     fn owned(&self) -> BoxFut<'_, Result<Vec<GogProduct>, StoreError>>;
+    /// The user's tags and hidden games (embed's `getFilteredProducts`).
+    /// By default none (the unit tests' fakes that don't care).
+    fn tags(&self) -> BoxFut<'_, Result<GogTagList, GogTagsError>> {
+        Box::pin(async { Ok(GogTagList::default()) })
+    }
     fn tool_installed(&self) -> bool;
     /// Why the tool can't run here (the Linux gogdl needs Python 3.10),
     /// `None` when it can.
@@ -141,6 +149,9 @@ impl GogApi for RealGog {
     }
     fn owned(&self) -> BoxFut<'_, Result<Vec<GogProduct>, StoreError>> {
         Box::pin(self.service.owned())
+    }
+    fn tags(&self) -> BoxFut<'_, Result<GogTagList, GogTagsError>> {
+        Box::pin(self.service.tags())
     }
     fn tool_installed(&self) -> bool {
         tools::installed_path(&self.data_dir, StoreTool::Gogdl).is_some()
@@ -313,6 +324,9 @@ pub struct GogStore {
     announced: Mutex<HashSet<u64>>,
     /// `owned()` answered this run.
     owned_fetched: std::sync::atomic::AtomicBool,
+    /// The last tag list (tags and hidden games), from GOG or the cache;
+    /// `None` before the first read.
+    tags: Mutex<Option<GogTagList>>,
 }
 
 /// The tool's name in GRID's words.
@@ -320,6 +334,14 @@ const TOOL_NAME: &str = "gogdl";
 const STORE_NAME: &str = "GOG";
 const SOURCE: &str = "gog";
 const OWNED_CACHE_FILE: &str = "gog-owned.json";
+/// The tag list cache (tags, each product's tags and hidden flag; product
+/// metadata only, never a token).
+const TAGS_CACHE_FILE: &str = "gog-tags.json";
+
+/// `store_collections`' words for GOG's refusals.
+const COLLECTIONS_NETWORK: &str = "GRID couldn\u{2019}t reach GOG. Check your connection.";
+const COLLECTIONS_LOGIN_EXPIRED: &str = "Your GOG login expired. Sign in to GOG again.";
+const COLLECTIONS_UNREADABLE: &str = "GOG didn\u{2019}t send your tags. Try again later.";
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
@@ -343,6 +365,7 @@ impl GogStore {
             syncing: Mutex::new(HashSet::new()),
             announced: Mutex::new(HashSet::new()),
             owned_fetched: std::sync::atomic::AtomicBool::new(false),
+            tags: Mutex::new(None),
         })
     }
 
@@ -408,6 +431,9 @@ impl GogStore {
     pub fn load(&self) {
         let config = self.gog_config();
         let cache = read_owned_cache(&self.data_dir);
+        if config.connected {
+            *self.tags.lock().unwrap() = read_tags_cache(&self.data_dir);
+        }
         let tool = self.tool_phase_now();
         let mut state = self.state.lock().unwrap();
         state.tool = tool;
@@ -695,6 +721,8 @@ impl GogStore {
             tracing::warn!("stores: login window data not deleted: {e}");
         }
         let _ = std::fs::remove_file(owned_cache_path(&self.data_dir));
+        let _ = std::fs::remove_file(tags_cache_path(&self.data_dir));
+        *self.tags.lock().unwrap() = None;
         self.write_gog_config(|gog| {
             gog.connected = false;
             gog.username.clear();
@@ -820,6 +848,9 @@ impl GogStore {
                 if announce {
                     self.notify(notice::games_found(count, to_install));
                 }
+                // Quiet: a failure keeps the last tag list (store_collections
+                // says why when there is none).
+                let _ = self.refresh_tags().await;
             }
             Err(StoreError::LoginExpired) => {
                 {
@@ -871,11 +902,63 @@ impl GogStore {
         let status = assemble_status(&state, &config, &rows, &self.default_install_dir(&config));
         let syncing = self.syncing.lock().unwrap().clone();
         let (installed, available) = assemble_games(&state, &config, &rows, updates, &syncing);
+        let hidden_keys = match self.tags.lock().unwrap().as_ref() {
+            Some(list) if state.connection != StoreConnection::NotConnected => {
+                gog_keys(&gog_tags::assemble(list, &library_ids(&installed, &available)).hidden)
+            }
+            _ => Vec::new(),
+        };
         StoreLibrary {
             status,
             installed,
             available,
+            hidden_keys,
         }
+    }
+
+    // --- tags (collections) ---------------------------------------------------------
+
+    /// Reads the tag list from GOG, keeps it and caches it.
+    async fn refresh_tags(&self) -> Result<GogTagList, GogTagsError> {
+        let list = self.api.tags().await?;
+        write_tags_cache(&self.data_dir, &list);
+        *self.tags.lock().unwrap() = Some(list.clone());
+        Ok(list)
+    }
+
+    /// `store_collections` for GOG: the tags A-Z with the library's games
+    /// in them, then the hidden games. The tag list comes from the last
+    /// owned-list refresh (or the cache); GOG is asked only when there is
+    /// none yet. Refused with GRID's words: `login_expired`, `network`,
+    /// `unreadable` (GOG sent something that isn't the list).
+    pub async fn collections(self: Arc<Self>) -> Result<StoreCollections, StoreCollectionsError> {
+        if self.connection() == StoreConnection::NotConnected {
+            return Ok(StoreCollections::empty(StoreCollectionsState::NotConnected));
+        }
+        let cached = self.tags.lock().unwrap().clone();
+        let list = match cached {
+            Some(list) => list,
+            None => self.refresh_tags().await.map_err(collections_error)?,
+        };
+        let library = self.library(&HashMap::new());
+        let found = gog_tags::assemble(&list, &library_ids(&library.installed, &library.available));
+        Ok(StoreCollections {
+            state: StoreCollectionsState::Ok,
+            collections: found
+                .collections
+                .iter()
+                .map(|c| StoreCollection {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    kind: match c.kind {
+                        GogCollectionKind::Tag => StoreCollectionKind::Tag,
+                        GogCollectionKind::Hidden => StoreCollectionKind::Hidden,
+                    },
+                    game_keys: gog_keys(&c.ids),
+                })
+                .collect(),
+            hidden_keys: gog_keys(&found.hidden),
+        })
     }
 
     // --- cloud saves --------------------------------------------------------------
@@ -1932,6 +2015,64 @@ struct OwnedCache {
     products: Vec<CachedProduct>,
 }
 
+/// The product ids of the library's games.
+fn library_ids(installed: &[StoreGame], available: &[StoreGame]) -> HashSet<String> {
+    installed
+        .iter()
+        .chain(available)
+        .map(|game| game.store_id.clone())
+        .collect()
+}
+
+fn gog_keys(ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .map(|id| GameKey::store(StoreKind::Gog, id.clone()).to_string())
+        .collect()
+}
+
+/// A tag-list failure as `store_collections`' refusal (GRID's words).
+fn collections_error(error: GogTagsError) -> StoreCollectionsError {
+    match error {
+        GogTagsError::LoginExpired | GogTagsError::NotSignedIn => {
+            StoreCollectionsError::new(collections_code::LOGIN_EXPIRED, COLLECTIONS_LOGIN_EXPIRED)
+        }
+        GogTagsError::Network => {
+            StoreCollectionsError::new(collections_code::NETWORK, COLLECTIONS_NETWORK)
+        }
+        GogTagsError::Unreadable => {
+            StoreCollectionsError::new(collections_code::UNREADABLE, COLLECTIONS_UNREADABLE)
+        }
+    }
+}
+
+fn tags_cache_path(data_dir: &Path) -> PathBuf {
+    data_dir
+        .join(grid_core::stores::paths::STORES_DIR)
+        .join("cache")
+        .join(TAGS_CACHE_FILE)
+}
+
+fn read_tags_cache(data_dir: &Path) -> Option<GogTagList> {
+    let text = std::fs::read_to_string(tags_cache_path(data_dir)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn write_tags_cache(data_dir: &Path, list: &GogTagList) {
+    let path = tags_cache_path(data_dir);
+    let write = || -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_string(list).map_err(io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &path)
+    };
+    if let Err(e) = write() {
+        tracing::warn!("stores: GOG tags not cached: {e}");
+    }
+}
+
 fn owned_cache_path(data_dir: &Path) -> PathBuf {
     data_dir
         .join(grid_core::stores::paths::STORES_DIR)
@@ -2172,6 +2313,9 @@ mod tests {
         sync: Mutex<Option<CloudState>>,
         disconnects: Mutex<u32>,
         problem: Mutex<Option<String>>,
+        /// The tag list's answer (kept: every call gets it).
+        tags: Mutex<Option<Result<GogTagList, GogTagsError>>>,
+        tag_calls: Mutex<u32>,
     }
 
     fn err_of(text: &str) -> StoreError {
@@ -2214,6 +2358,16 @@ mod tests {
         fn owned(&self) -> BoxFut<'_, Result<Vec<GogProduct>, StoreError>> {
             let result = self.owned.lock().unwrap().take().unwrap_or(Ok(Vec::new()));
             Box::pin(async move { result.map_err(err_of) })
+        }
+        fn tags(&self) -> BoxFut<'_, Result<GogTagList, GogTagsError>> {
+            *self.tag_calls.lock().unwrap() += 1;
+            let result = self
+                .tags
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(Ok(GogTagList::default()));
+            Box::pin(async move { result })
         }
         fn tool_installed(&self) -> bool {
             *self.tool.lock().unwrap()
@@ -2453,6 +2607,126 @@ mod tests {
         let cache = std::fs::read_to_string(owned_cache_path(h.dir.path())).unwrap();
         assert!(cache.contains("Ashen Tide"));
         assert!(!cache.contains("FAKE-STORE-TOKEN-not-real"));
+    }
+
+    fn tag_list() -> GogTagList {
+        use grid_core::stores::gog::tags::{GogTag, GogTaggedProduct};
+        let product = |id: &str, tags: &[&str], hidden: bool| GogTaggedProduct {
+            id: id.into(),
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            hidden,
+        };
+        GogTagList {
+            tags: vec![
+                GogTag {
+                    id: "7".into(),
+                    name: "Weekend".into(),
+                },
+                GogTag {
+                    id: "8".into(),
+                    name: "backlog".into(),
+                },
+            ],
+            products: vec![
+                product("10", &["7", "8"], false),
+                product("99", &["7"], false),
+                product("20", &["7"], true),
+            ],
+        }
+    }
+
+    fn connect_with_tags(h: &Harness) {
+        h.service.begin_login().unwrap();
+        *h.fake.login.lock().unwrap() = Some(Ok(GogAccount {
+            username: "sam_plays".into(),
+            user_id: "1".into(),
+        }));
+        *h.fake.owned.lock().unwrap() = Some(Ok(vec![
+            product("10", "Ashen Tide"),
+            product("20", "Lanternfall"),
+        ]));
+        *h.fake.tags.lock().unwrap() = Some(Ok(tag_list()));
+        rt().block_on(h.service.finish_login(code()));
+    }
+
+    #[test]
+    fn tags_and_hidden_games_come_with_the_owned_list() {
+        let h = harness();
+        let answer = rt().block_on(h.service.clone().collections()).unwrap();
+        assert_eq!(answer.state, StoreCollectionsState::NotConnected);
+        connect_with_tags(&h);
+        assert_eq!(*h.fake.tag_calls.lock().unwrap(), 1);
+
+        let answer = rt().block_on(h.service.clone().collections()).unwrap();
+        // From the refresh's list: GOG isn't asked again.
+        assert_eq!(*h.fake.tag_calls.lock().unwrap(), 1);
+        assert_eq!(answer.state, StoreCollectionsState::Ok);
+        let view: Vec<(&str, &str, StoreCollectionKind, Vec<&str>)> = answer
+            .collections
+            .iter()
+            .map(|c| {
+                (
+                    c.id.as_str(),
+                    c.name.as_str(),
+                    c.kind,
+                    c.game_keys.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("8", "backlog", StoreCollectionKind::Tag, vec!["gog:10"]),
+                ("7", "Weekend", StoreCollectionKind::Tag, vec!["gog:10"]),
+                (
+                    "hidden",
+                    "Hidden games",
+                    StoreCollectionKind::Hidden,
+                    vec!["gog:20"]
+                ),
+            ]
+        );
+        assert_eq!(answer.hidden_keys, vec!["gog:20".to_string()]);
+        let library = h.service.library(&HashMap::new());
+        assert_eq!(library.hidden_keys, vec!["gog:20".to_string()]);
+        assert!(library.available.iter().any(|g| g.key == "gog:20"));
+
+        // The cache brings them back at the next start; Disconnect deletes it.
+        let cache = std::fs::read_to_string(tags_cache_path(h.dir.path())).unwrap();
+        assert!(cache.contains("Weekend"));
+        assert!(!cache.contains("FAKE-STORE-TOKEN-not-real"));
+        h.service.disconnect().unwrap();
+        assert!(!tags_cache_path(h.dir.path()).exists());
+        assert!(h.service.library(&HashMap::new()).hidden_keys.is_empty());
+    }
+
+    #[test]
+    fn a_tag_list_failure_is_a_coded_refusal_in_grids_words() {
+        let h = harness();
+        connect_with_tags(&h);
+        // A failed refresh keeps the last list.
+        *h.fake.tags.lock().unwrap() = Some(Err(GogTagsError::Network));
+        *h.fake.owned.lock().unwrap() = Some(Ok(vec![product("10", "Ashen Tide")]));
+        rt().block_on(h.service.refresh_owned(false));
+        let answer = rt().block_on(h.service.clone().collections()).unwrap();
+        assert_eq!(
+            answer.collections.len(),
+            2,
+            "Hidden left: gog:20 isn't owned now"
+        );
+
+        // No list at all: GOG is asked, and its failure is coded.
+        *h.service.tags.lock().unwrap() = None;
+        for (error, code) in [
+            (GogTagsError::Network, collections_code::NETWORK),
+            (GogTagsError::LoginExpired, collections_code::LOGIN_EXPIRED),
+            (GogTagsError::Unreadable, collections_code::UNREADABLE),
+        ] {
+            *h.fake.tags.lock().unwrap() = Some(Err(error));
+            let refused = rt().block_on(h.service.clone().collections()).unwrap_err();
+            assert_eq!(refused.code, code);
+            assert!(!refused.message.contains("FAKE-STORE-TOKEN-not-real"));
+        }
     }
 
     #[test]

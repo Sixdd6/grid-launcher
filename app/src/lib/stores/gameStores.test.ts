@@ -9,14 +9,16 @@ import {
   enabledStatuses,
   findStoreGame,
   gameStores,
+  hiddenGamesOf,
   initGameStores,
   onStoreLogin,
   onStoreNotice,
   resetGameStoresForTest,
+  visibleLibrary,
 } from './gameStores.svelte';
 import { FakeStores } from '../gamestores/fakeApi';
 import { row, status } from '../gamestores/fixtures.test-util';
-import type { StoreLibrary } from '../api';
+import type { StoreCollections, StoreLibrary } from '../api';
 
 type Handler = (e: { payload: unknown }) => void;
 
@@ -51,6 +53,19 @@ describe('pure helpers', () => {
     expect(findStoreGame({ gog: lib }, 'gog:1001')?.title).toBe('Ashen Tide');
     expect(findStoreGame({ gog: lib }, 'gog:404')).toBeNull();
   });
+  it('leaves hidden games out of a library, and finds them apart', () => {
+    const lib = new FakeStores().library('gog');
+    expect(lib.hidden_keys).toEqual(['gog:1008']);
+    const shown = visibleLibrary(lib);
+    expect(shown.available.map((g) => g.key)).not.toContain('gog:1008');
+    expect(shown.available).toHaveLength(lib.available.length - 1);
+    expect(shown.hidden_keys).toEqual(['gog:1008']);
+    expect(hiddenGamesOf(lib).map((g) => g.title)).toEqual(['Quarry Nine']);
+    // An older backend sends no `hidden_keys`: nothing is hidden.
+    const old = { ...lib, hidden_keys: undefined } as unknown as StoreLibrary;
+    expect(visibleLibrary(old)).toBe(old);
+    expect(hiddenGamesOf(old)).toEqual([]);
+  });
   it('sees store rows that ended', () => {
     const prev = new Map([[1, 'downloading']]);
     expect(endedStoreRows(prev, [row({ id: 1, status: 'completed' })])).toHaveLength(1);
@@ -66,7 +81,14 @@ describe('the store', () => {
     expect(gameStores.loaded).toBe(true);
     expect(gameStores.status('gog')?.connection).toBe('connected');
     expect(gameStores.installed('gog').map((g) => g.title)).toEqual(['Ashen Tide', 'Lanternfall', 'Brightwater']);
-    expect(gameStores.available('gog')).toHaveLength(5);
+    // Quarry Nine is hidden on GOG: no list shows it, but it is still found by key.
+    expect(gameStores.available('gog')).toHaveLength(4);
+    expect(gameStores.library('gog')?.available).toHaveLength(4);
+    expect(gameStores.hiddenKeys('gog')).toEqual(['gog:1008']);
+    expect(gameStores.isHidden('gog:1008')).toBe(true);
+    expect(gameStores.isHidden('gog:1007')).toBe(false);
+    expect(gameStores.hiddenGames('gog').map((g) => g.title)).toEqual(['Quarry Nine']);
+    expect(gameStores.game('gog:1008')?.title).toBe('Quarry Nine');
     expect(gameStores.game('gog:1006')?.title).toBe('Marrowind Keep');
     expect(gameStores.updates.map((g) => g.title)).toEqual(['Lanternfall', 'Kiln & Kettle']);
   });
@@ -138,6 +160,37 @@ describe('the fake', () => {
     expect(fake.library().installed).toEqual([]);
     fake.scenario('normal');
     expect(fake.library().installed).toHaveLength(3);
+  });
+  it('answers store_collections for Steam and GOG', () => {
+    const fake = new FakeStores();
+    const steam = fake.handle('store_collections', { source: 'steam' }) as StoreCollections;
+    expect(steam.state).toBe('ok');
+    expect(steam.collections.map((c) => [c.name, c.kind])).toEqual([
+      ['Favorites', 'favorites'],
+      ['Couch co-op', 'handmade'],
+      ['Emulators', 'handmade'],
+      ['Installed', 'dynamic'],
+      ['Hidden games', 'hidden'],
+    ]);
+    // The hidden game leaves the handmade collection; Hidden games has it.
+    expect(steam.collections[1].game_keys).toEqual(['steam:9100002', 'steam:9100005']);
+    expect(steam.collections[4].game_keys).toEqual(['steam:9100007']);
+    expect(steam.hidden_keys).toEqual(fake.library('steam').hidden_keys);
+    const gog = fake.handle('store_collections', { source: 'gog' }) as StoreCollections;
+    expect(gog.collections.map((c) => [c.name, c.kind])).toEqual([
+      ['backlog', 'tag'],
+      ['Co-op', 'tag'],
+      ['Finished', 'tag'],
+      ['Hidden games', 'hidden'],
+    ]);
+    expect(gog.collections[0].game_keys).toEqual(['gog:1004', 'gog:1005', 'gog:1007']);
+    fake.steamUserdataMissing = true;
+    expect((fake.handle('store_collections', { source: 'steam' }) as StoreCollections).state).toBe('not_found');
+    fake.collectionsFailure.gog = 'network';
+    expect(() => fake.handle('store_collections', { source: 'gog' })).toThrow(/reach GOG/);
+    expect(() => fake.handle('store_collections', { source: 'epic' })).toThrow(/Steam and GOG only/);
+    fake.statuses.steam.connection = 'not_connected';
+    expect(fake.handle('store_collections', { source: 'steam' })).toEqual({ state: 'not_connected', collections: [], hidden_keys: [] });
   });
   it('answers NOT_HANDLED for other commands', async () => {
     const { NOT_HANDLED } = await import('../gamestores/fakeApi');

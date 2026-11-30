@@ -14,6 +14,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { dataDir, TRANSITION_TIMEOUT } from './env.js';
 import { closeWithEscape, coverTags, detailsLine, startApp } from './epic.js';
 import { testId, testIdPrefix } from './gog.js';
@@ -142,6 +143,54 @@ export function steamRoot(): string {
     throw new Error('E2E_STEAM_ROOT is not set. Run the steam stages through scripts/e2e.sh.');
   }
   return root;
+}
+
+/** SamPlays' `userdata/` folder name: the SteamID64 minus 76561197960265728. */
+export const STEAM_ACCOUNT_ID = '39734273';
+
+/**
+ * What `e2e/fixtures-steam-collections/cloud-storage-namespace-1.json` gives
+ * once `installSteamCollections()` puts it in the fake root, as
+ * `store_collections('steam')` answers it (Favorites, A–Z, Hidden games last).
+ * Couch co-op's Harbor of Bells is in `removed`, its Signal Lost is hidden and
+ * app 9999999 isn't owned, so Deep Field Radio alone is left; "Indie" (a genre
+ * filter GRID can't evaluate) and the deleted collection are left out.
+ */
+export const STEAM_COLLECTIONS = {
+  order: ['Favorites', 'Couch co-op', 'Emulators', 'Installed now', 'Hidden games'],
+  favorites: ['Quiet Comet', 'Moonlit Ferry'],
+  couch: ['Deep Field Radio'],
+  emulators: ['Old Brick Road'],
+  installedNow: ['Deep Field Radio', 'Moonlit Ferry', 'Old Brick Road'],
+  hidden: ['Signal Lost'],
+};
+
+function steamCloudstorage(): string {
+  return path.join(steamRoot(), 'userdata', STEAM_ACCOUNT_ID, 'config', 'cloudstorage');
+}
+
+/**
+ * Puts the Steam collections fixture in the fake root as the Steam client
+ * keeps it (`userdata/<accountid>/config/cloudstorage/`). Only the stages
+ * that test collections call it: the base fixture has none, so Signal Lost
+ * stays in Available everywhere else.
+ */
+export function installSteamCollections(): void {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const fixture = path.join(here, '..', 'fixtures-steam-collections', 'cloud-storage-namespace-1.json');
+  mkdirSync(steamCloudstorage(), { recursive: true });
+  writeFileSync(path.join(steamCloudstorage(), 'cloud-storage-namespace-1.json'), readFileSync(fixture));
+}
+
+/** Writes text that isn't JSON over the collections file (the "couldn't read" case). */
+export function breakSteamCollections(): void {
+  mkdirSync(steamCloudstorage(), { recursive: true });
+  writeFileSync(path.join(steamCloudstorage(), 'cloud-storage-namespace-1.json'), '[["user-collections.favorite"');
+}
+
+/** Takes the account's `userdata/` folder away again. */
+export function removeSteamCollections(): void {
+  rmSync(path.join(steamRoot(), 'userdata'), { recursive: true, force: true });
 }
 
 /**

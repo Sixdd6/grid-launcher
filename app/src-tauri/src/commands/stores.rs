@@ -317,6 +317,104 @@ pub struct StoreLibrary {
     pub status: StoreStatus,
     pub installed: Vec<StoreGame>,
     pub available: Vec<StoreGame>,
+    /// The keys (`steam:<appid>`, `gog:<id>`) of the games in `installed`
+    /// and `available` the user hid in the store (Steam's Hidden
+    /// collection, GOG's hidden games). They stay in the lists (Details,
+    /// launch and the Hidden games collection find them there); every
+    /// normal view leaves them out. Empty for the other stores.
+    pub hidden_keys: Vec<String>,
+}
+
+/// Whether GRID could read a store's collections (`store_collections`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoreCollectionsState {
+    Ok,
+    /// The store isn't connected in GRID.
+    NotConnected,
+    /// Steam: the client, or the account's `userdata/` folder, isn't on
+    /// this computer.
+    NotFound,
+}
+
+/// What a collection is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoreCollectionKind {
+    /// Steam's Favorites.
+    Favorites,
+    /// A Steam collection the user (or steam-rom-manager) filled by hand.
+    Handmade,
+    /// A Steam dynamic collection GRID evaluated.
+    Dynamic,
+    /// A GOG tag.
+    Tag,
+    /// The games the user hid in the store.
+    Hidden,
+}
+
+/// One collection: its games as GRID's game keys (every key is in the
+/// store's `store_library`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoreCollection {
+    /// The store's own id (Steam `favorite`, `hidden`, `uc-...`, `srm-...`;
+    /// a GOG tag id; `hidden` for GOG's hidden games). Opaque.
+    pub id: String,
+    pub name: String,
+    pub kind: StoreCollectionKind,
+    pub game_keys: Vec<String>,
+}
+
+/// `store_collections`' answer. `collections` and `hidden_keys` are empty
+/// unless `state` is `ok`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoreCollections {
+    pub state: StoreCollectionsState,
+    pub collections: Vec<StoreCollection>,
+    /// The same keys as `StoreLibrary.hidden_keys`.
+    pub hidden_keys: Vec<String>,
+}
+
+impl StoreCollections {
+    /// A state with nothing in it (`not_connected`, `not_found`).
+    pub fn empty(state: StoreCollectionsState) -> StoreCollections {
+        StoreCollections {
+            state,
+            collections: Vec::new(),
+            hidden_keys: Vec::new(),
+        }
+    }
+}
+
+/// What the UI acts on when `store_collections` refuses
+/// ([`StoreCollectionsError::code`]).
+pub mod collections_code {
+    /// Not Steam or GOG.
+    pub const UNSUPPORTED: &str = "unsupported";
+    /// Steam's collections file is there but GRID couldn't read it, or
+    /// GOG answered with something that isn't the tag list.
+    pub const UNREADABLE: &str = "unreadable";
+    /// GOG couldn't be reached.
+    pub const NETWORK: &str = "network";
+    /// GOG's login needs signing in again.
+    pub const LOGIN_EXPIRED: &str = "login_expired";
+}
+
+/// A refused `store_collections`: a [`collections_code`] and GRID's own
+/// fixed words, never a file's contents or a server's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoreCollectionsError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl StoreCollectionsError {
+    pub fn new(code: &'static str, message: &str) -> StoreCollectionsError {
+        StoreCollectionsError {
+            code,
+            message: message.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1228,6 +1326,41 @@ pub async fn itch_login_api_key(
     }
     result
 }
+
+// --- Steam and GOG collections ----------------------------------------------
+
+/// A store's collections and hidden games: Steam's (Favorites, handmade,
+/// the dynamic ones GRID can evaluate, Hidden) read from the Steam
+/// client's files, or GOG's tags and hidden games. `source`: `steam` |
+/// `gog`. The error is `{code, message}` ([`StoreCollectionsError`]),
+/// GRID's own words.
+#[tauri::command]
+pub async fn store_collections(
+    state: State<'_, AppState>,
+    source: String,
+) -> Result<StoreCollections, StoreCollectionsError> {
+    match source.as_str() {
+        "steam" => {
+            let steam = state.stores.steam.clone();
+            tokio::task::spawn_blocking(move || steam.collections())
+                .await
+                .map_err(|_| {
+                    StoreCollectionsError::new(
+                        collections_code::UNREADABLE,
+                        crate::stores_service::steam::COLLECTIONS_UNREADABLE,
+                    )
+                })?
+        }
+        "gog" => state.stores.gog.clone().collections().await,
+        _ => Err(StoreCollectionsError::new(
+            collections_code::UNSUPPORTED,
+            COLLECTIONS_UNSUPPORTED,
+        )),
+    }
+}
+
+/// `store_collections` for a store that has none in GRID.
+pub const COLLECTIONS_UNSUPPORTED: &str = "GRID shows collections for Steam and GOG only.";
 
 // --- itch.io collections (an API-key sign-in only) -----------------------------
 

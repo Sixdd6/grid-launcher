@@ -1,0 +1,74 @@
+[
+ [
+  "user-collections.favorite",
+  {
+   "key": "user-collections.favorite",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"favorite\",\"name\":\"\",\"added\":[3000040,3000010],\"removed\":[]}"
+  }
+ ],
+ [
+  "user-collections.hidden",
+  {
+   "key": "user-collections.hidden",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"hidden\",\"name\":\"\",\"added\":[3000070],\"removed\":[]}"
+  }
+ ],
+ [
+  "user-collections.uc-e2eCouch01",
+  {
+   "key": "user-collections.uc-e2eCouch01",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"uc-e2eCouch01\",\"name\":\"Couch co-op\",\"added\":[3000020,3000050,3000070,9999999],\"removed\":[3000050]}"
+  }
+ ],
+ [
+  "user-collections.srm-e2eEmulators",
+  {
+   "key": "user-collections.srm-e2eEmulators",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"srm-e2eEmulators\",\"name\":\"Emulators\",\"added\":[3000030],\"removed\":[]}"
+  }
+ ],
+ [
+  "user-collections.uc-e2eInstalled",
+  {
+   "key": "user-collections.uc-e2eInstalled",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"uc-e2eInstalled\",\"name\":\"Installed now\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[1],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false}],\"setSuggestions\":{}}}"
+  }
+ ],
+ [
+  "user-collections.uc-e2eIndie",
+  {
+   "key": "user-collections.uc-e2eIndie",
+   "timestamp": 1731500000,
+   "version": "12",
+   "value": "{\"id\":\"uc-e2eIndie\",\"name\":\"Indie\",\"added\":[],\"removed\":[],\"filterSpec\":{\"nFormatVersion\":2,\"strSearchText\":\"\",\"filterGroups\":[{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[492],\"bAcceptUnion\":true},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false},{\"rgOptions\":[],\"bAcceptUnion\":false}],\"setSuggestions\":{}}}"
+  }
+ ],
+ [
+  "user-collections.uc-e2eDeleted",
+  {
+   "key": "user-collections.uc-e2eDeleted",
+   "timestamp": 1731500001,
+   "version": "13",
+   "is_deleted": true
+  }
+ ],
+ [
+  "showcases.e2e",
+  {
+   "key": "showcases.e2e",
+   "timestamp": 1,
+   "version": "1",
+   "value": "{}"
+  }
+ ]
+]
