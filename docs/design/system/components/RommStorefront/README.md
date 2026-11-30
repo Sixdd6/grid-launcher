@@ -2,6 +2,12 @@ A proposal: RomM becomes one optional storefront beside Amazon Games, Epic Games
 
 **Status: signed off, not built (step D1; user decisions 14–17).** The Emulators row and Open config folder (see Changes 2026-11-15) and the folding, remembered rail groups (Changes 2026-11-16) are signed off and built (5a62b77). The decisions and contracts are in `docs/romm-storefront-plan.md` (user decisions 1–13, Step 0). TV mode's version is the **TVRommStorefront** card (step D2). Source: `docs/design/prototype/romm.js` and `romm.css`, built by `applayout.py` on top of the GameStores card.
 
+## Changes 2026-11-30
+
+- **Platforms and Collections in the RomM group (user decisions 2026-11-30).** The platform rows fold under a new **Platforms** row, and a new **Collections** row lists RomM's collections: your own first (Favourites first), a **Public** separator, then other people's public ones. Each has its own chevron (remembered with the groups), an overview of tiles, and a collection shows its games as a platform screen does. Installed and Emulators stay top-level rows. Section **RomM › Platforms and Collections** below; decisions 13–24. Source: `romm_col.js` / `romm_col.css`.
+- This changes the 2026-11-15 placement of **Emulators**: it no longer sorts among the platform rows; it sits right after Installed (decision 13).
+- The prototype gains an **Atari Jaguar** platform on the server (2 games, no emulator GRID installs) so a collection can hold games GRID can't play yet.
+
 ## Changes 2026-11-17
 
 - **Discover and Open GRID on are removed until the Discover rework (user decision 2026-11-17).** The RomM group has no **Discover** row (connected: Installed, then the platform rows; connecting at startup: Installed only, with the spinner flag); a stale `romm:discover` selection falls back to RomM › Installed, or All games. RomM › Installed's empty state has no **Open Discover** button and reads "Install games from a platform under it.". **Settings › Appearance › Open GRID on** is hidden; GRID always opens on Library › All games (`[ui] open_on` is still stored and ignored). The sections below that describe Discover and Open GRID on are kept for the rework and do not apply now. The prototype no longer shows the Discover row, the Open Discover button or the Open GRID on row; Discover's own prototype code (`discover.js` / `discover.css`) stays.
@@ -28,6 +34,7 @@ A proposal: RomM becomes one optional storefront beside Amazon Games, Epic Games
 - **Emulators:** Library › RomM › **Emulators** (first platform row). Install Pico-8 or Ymir (progress, then Installed), Update PCSX2, Uninstall… RetroArch (inline confirm), Install DuckStation (fails: wrong processor; Retry then works), Install an Other file, open **N other builds…**. The dashed **Prototype** select in the header switches: files loaded, Loading, Can't load the list, Nothing for this computer, No Emulators platform (row hidden; selection falls back to RomM › Installed).
 - **Open config folder:** Settings › Library.
 - **Folding groups (2026-11-16):** click a group heading in the Library rail, or Tab to it and press Enter or Space. Close **RomM** while Discover shows: the heading takes the selected fill. Reload the card: the groups stay as you left them. Open the TVRommStorefront card in the same browser: it shows the same groups closed (both cards read localStorage `grid.railClosed`; clear it to start fresh).
+- **Platforms and Collections (2026-11-30):** Library › RomM › **Platforms** (the overview) and **Collections** (the overview); each row's chevron folds its list. Collections: **Favourites**, **Couch co-op**, **Jaguar oddities** (yours, public; Atari Jaguar games: the "No default emulator" chip), **Recently added** (smart; "1 not shown"), **SNES classics** (smart, empty), **To play next** (empty), then **Public**: **Family night** (by admin, its own cover), **Saturn shelf** (by alex), **Top rated** (by admin, smart). The dashed **Prototype** select in the Collections overview switches: loading collections, no collections, only public collections, collections can't load; in a collection: loading this collection, this collection can't load. Fold Platforms while a platform shows, or Collections while a collection shows, to see the row hold the view. Set RomM to Can't reach: both rows go.
 - **Details without RomM:** set **Sign-in expired**, open Lantern Vale (it has an update) and its Saves and Achievements tabs. Hidden Kiln (PlayStation) is an installed game with no RomM link; Sky Lantern (Super Nintendo) came from another RomM server.
 
 ## Removed
@@ -53,7 +60,7 @@ Order: **All games, Recent, Updates** → **BACKUP DRIVES** → storefront group
   | Sign-in expired | **!** "RomM sign-in expired" | **Installed** only |
   | Not connected, RomM games installed | **off** "Not connected" | **Installed** only |
   | Not connected, none installed (`in_rail` false) | — | no group |
-- **Platform rows:** the union of the server's platforms and the installed RomM platforms, sorted by label. **Count = RomM's game count for that platform** (user decision 14). The server's **Emulators** platform is one of these rows (2026-11-15): same sort, its own count and view (RomM › Emulators below). Installed games RomM doesn't have show in the platform's grid but are not counted. Installed games carry the dot on their covers.
+- **Platform rows:** the union of the server's platforms and the installed RomM platforms, sorted by label. **Count = RomM's game count for that platform** (user decision 14). The server's **Emulators** platform is one of these rows (2026-11-15): same sort, its own count and view (RomM › Emulators below). **2026-11-30:** the platform rows now nest under a **Platforms** row and Emulators sits right after Installed (§ RomM › Platforms and Collections). Installed games RomM doesn't have show in the platform's grid but are not counted. Installed games carry the dot on their covers.
 - When the selected row disappears (Discover or a platform while RomM drops), selection falls back to **RomM › Installed**, or **All games** when the group is gone.
 
 ### Folding groups (2026-11-16)
@@ -89,6 +96,49 @@ Every group under All games, Recent and Updates folds: **Backup drives** (shown 
 - **Lasts across:** switching rail rows, views (Library, Downloads, Settings and back), the RomM Discover and platform screens (they show the same rail), desktop and TV mode switches (same list, no reload) and restarts.
 - **A group that goes and comes back keeps its state:** a store disconnected and later reconnected, the last drive unplugged and plugged back in, RomM leaving the rail (never connected, nothing installed) and returning. Hiding a group never removes its id from the list; only opening it does.
 - **RomM while not usable:** Connecting, Can't reach, Sign-in expired and Not connected (games installed) all keep the remembered state; the group's rows change with the state, not its open or closed. Closed, it shows its flag and the Installed count.
+
+## RomM › Platforms and Collections (2026-11-30)
+
+Designed 2026-11-30 from the user's decisions of that day: RomM's collections in the RomM group, the user's own first and public ones after a separator, no virtual collections; and the platform rows folded under their own **Platforms** row, the same way. The itch.io Collections (ItchStore card) are the model: the same row with its own chevron, nested rows with counts, overview of tiles with a cover strip, collection header and panels. Source: `docs/design/prototype/romm_col.js` and `romm_col.css` (loaded after `railfold.*`). TV mode: TVRommStorefront README § Platforms and Collections.
+
+**Rail (RomM group, Connected)**
+- The group reads: **Installed**, **Emulators** (when the server has that platform), **Platforms** ▸, **Collections** ▸. Installed and Emulators stay top-level rows; every other platform row moves under Platforms.
+- **Platforms** and **Collections** are rows with their own small chevron at the left (the itch.io Collections row's look: 18px chevron button, 12px `chevronRight`, turns 90° open). The chevron folds the rows nested under it; the row's name selects its overview and opens the list if it was folded. Nested rows are indented one step further (42px) at 12.5px, each with its count.
+- Folded or open is remembered with the groups' folds (`grid.railClosed` / `[ui] rail_closed`, ids `romm:platforms` and `romm:collections`, shared with TV mode). Never seen: open.
+- Folded while one of its nested views is open, the row wears the selected fill and bar and its tooltip says "Showing Platforms › PlayStation" / "Showing Collections › Top rated" (the closed-group "holds" pattern). On the platform screens (which copy the rail) the folded Platforms row holds too.
+- **Platforms** count: the number of platform rows (not Emulators). Nested platform rows: unchanged (label, RomM's game count, sorted by label).
+- **Collections** count: how many collections show (yours plus public). Nested: **your own** collections first (RomM's **Favourites** first, then by name), then a separator, then **other people's public** collections (by name, then owner name). The separator is a hairline with the small caption **Public** (10.5px, 600, muted, not a row: no hover, no focus, no count; accessible name "Public collections"). With no collections of your own, the caption shows without the hairline. With no public ones from others, there is no separator.
+- Each nested collection: name, then its marks, then its count (the games its grid shows). Marks: Favourites gets a small filled star (11px, `warning-text`); a smart collection gets a small funnel (12px, muted; tooltip "Smart collection: RomM fills it from its rules"). A public collection by someone else has the tooltip "Family night · by admin"; the owner isn't drawn in the 220px rail.
+- Loading collections: a spinner in place of the count, no chevron, no nested rows. Can't load: "!" in place of the count, no chevron. No collections: count 0, no chevron.
+- **Not Connected** (Connecting at startup, Can't reach, Sign-in expired, Not connected): no Platforms row, no Collections row, as the platform rows before. A selection on either falls back to **RomM › Installed** (or All games when the group is gone). A collection that disappears on refresh falls back to the Collections overview.
+
+**What shows in a collection** (user decisions): RomM's **handmade** and **smart** collections that are yours (`user_id`), plus other users' handmade or smart collections marked `is_public`. **Virtual** collections (RomM's automatic genre, franchise… lists) never show. Fields used: `name`, `description`, `rom_count`, `owner_username`, `user_id`, `is_public`, `is_favorite`, `is_smart`, `filter_summary`, `path_cover_small` / `url_cover`, `path_covers_small`.
+
+**Platforms overview (Library › RomM › Platforms)**
+- Header "RomM · Platforms"; count "10 platforms · 47 games on RomM"; chip-button **Settings › Systems** (opens Settings › Systems).
+- One tile per platform (the Collections tiles' look): a strip of the first four game covers, the platform name, "4 games on RomM · 1 installed", and, when the platform has no default emulator (not Linux or Windows), a warning-coloured line "No default emulator". A tile opens that platform's screen (unchanged) and opens the Platforms list.
+- Search (placeholder folded: "Search platforms…") filters tiles by name; no match: "No platforms match "…"". No Sort, no Select.
+
+**Collections overview (Library › RomM › Collections)**
+- Header "RomM · Collections"; count "6 yours · 3 public · updated 2 min ago" ("3 public · updated 2 min ago" with none of your own); **Refresh**.
+- Two labelled groups: **Yours** (count) then **Public** (count) with the note "Shared by other people on romm.home.lan.". With none of your own, the Yours group is replaced by a calm line: "None of your own yet. Collections you make in RomM's web app show here, first."
+- Tile (opens the collection): the cover area is the collection's own cover (`path_cover_small`, else `url_cover`) when it has one, else a strip of up to four game covers (`path_covers_small`), else the RomM mark. Then the name (Favourites: a 12px star after it), then the line "[⏷ Smart ·] 5 games [· by admin | · Public]" ("No games" when empty; "Public" only on your own public collections), then a second muted line (two lines at most): the smart rule (`filter_summary`, e.g. "Rating 90 or higher") or the description.
+- Search (folded placeholder "Search collections…") filters by name or owner; no match: "No collections match "…"".
+- Loading: "Loading your RomM collections…" with three blank tiles; count "Your collections · loading"; no Refresh.
+- No collections: **No collections yet** · "Collections are lists of games you make in RomM's web app. Make one there and it shows here after a refresh." · **Refresh**, **Open RomM** (opens the server's Collections page in the browser). Count "No collections · updated 2 min ago".
+- Can't load (red edge): **Couldn't load your collections** · "GRID couldn't reach romm.home.lan. Check your connection and try again." · **Retry**. Count "Your collections on romm.home.lan".
+
+**A collection (Library › RomM › a collection)**
+- Exactly a RomM platform screen's grid: RomM's own cards, installed and server games mixed (Play for installed, Install for the rest; Installing… / Queued; UPDATE, MISSING, cloud badge and the installed dot), plus **platform tags** (a collection spans platforms). Order: RomM's order for the collection. Details, Install and Play are the platform screen's.
+- Header: title "Family night · RomM collection" (Favourites: a 14px star after the name). Count "5 games · 2 installed · by admin" ("by …" only for someone else's). A description line under it (handmade only; hidden when the header folds).
+- Chips: a smart collection: "⏷ Smart · Rating 90 or higher" (tooltip "RomM fills this collection from its rules. Change them in RomM's web app."). Your own public collection: "Public" (tooltip "Other people on romm.home.lan can see this collection. Change it in RomM's web app."). Games on systems with no default emulator: a warning chip "No default emulator: Atari Jaguar" (one or two system names, else "No default emulator: 3 systems"; tooltip "These games install, and play once their system has an emulator. Opens Settings › Systems."; opens Settings › Systems at that system's row) — the platform screen's emulator chip, for a mix of platforms. Emulator files in the collection: "1 not shown" (not a link; tooltip "Emulator files don't show in collections. They're in RomM › Emulators."). Then **Backup all N…** and **Refresh**.
+- Toolbar: search (folded placeholder "Search Family night…"), Size. No Sort (RomM's order), no Select in the prototype (the app may keep Select as on a platform screen).
+- **Games for systems GRID can't play** (Jaguar oddities: Atari Jaguar, no emulator GRID installs): shown and installable like on the Atari Jaguar platform row, never hidden; the warning chip says why they won't start yet.
+- Loading: "Loading Family night…" with blank covers; count "Loading…".
+- Can't load (red edge): **Couldn't load Family night** · "GRID couldn't reach romm.home.lan. Check your connection and try again." · **Retry**. Count "A RomM collection" (· by admin).
+- Empty, handmade, yours: **To play next is empty** · "Add games to it in RomM's web app. They show here after a refresh." · **Refresh**. Someone else's: "admin hasn't added games to it yet.".
+- Empty, smart: **SNES classics has no games right now** · "RomM fills it from its rules: Platform is Super Nintendo · Rating 95 or higher. Games show here when they match." · **Refresh**.
+- Search, no match: "No games in Family night match "fox"".
 
 ## RomM › Installed
 
@@ -371,6 +421,19 @@ Backups without RomM
 - [ ] Dialog lede, locked source, Can't backup list (local reasons, unlinked), emulators line, firmware skipped.
 - [ ] Words: Backup drives lede and firmware checkbox, empty drive text.
 
+Platforms and Collections (2026-11-30)
+- [ ] Rail: Installed, Emulators, Platforms ▸, Collections ▸ (Connected only); each chevron folds its list; folds remembered (`romm:platforms`, `romm:collections`)
+- [ ] Rail: Platforms count, nested platform rows; folded while a platform shows ("Showing Platforms › …"), also on the platform screens
+- [ ] Rail: Collections count; own first (Favourites first, then A-Z), Public caption, public A-Z; star and funnel marks; "by owner" tooltip
+- [ ] Rail: only public (caption without hairline); loading (spinner); can't load (!); none (0, no chevron); folded holding a collection
+- [ ] Rail: not connected / can't reach / expired / connecting: no Platforms or Collections row; selection falls back to RomM › Installed
+- [ ] Platforms overview: header, count, Settings › Systems, tiles (strip, name, counts, No default emulator), search
+- [ ] Collections overview: Yours / Public groups, note, tiles (own cover or strip or mark, name + star, Smart / count / by / Public line, rule or description), search
+- [ ] Collections overview states: loading, no collections (+ Open RomM), only public ("None of your own yet…"), can't load with Retry
+- [ ] Collection header: title (+ star), count with installed and owner, description, Smart chip, Public chip, No default emulator chip, N not shown, Backup all N…, Refresh
+- [ ] Collection grid: RomM cards with platform tags, Install / Play / Installing / Queued, Details
+- [ ] Collection states: loading, can't load with Retry, empty (yours / someone else's), smart with no games, no search match, games for systems GRID can't play
+
 ## Decisions made by the designer
 
 The user signed these off with the TV card on 2026-11-15 (decisions 14–17 in the plan). Where the two cards' words differed, these words win (decision 17), and the TV card now uses them.
@@ -387,6 +450,22 @@ The user signed these off with the TV card on 2026-11-15 (decisions 14–17 in t
 10. **Locate files** uses a GRID report after the native chooser; a folder is a second button in the chooser step (GTK can't pick files and a folder in one dialog). Picked files that match nothing are listed as refused; folder files that match nothing are only counted.
 11. Sign-in result **UsernameMismatch** words, and **Edit** keeping installed games ("GRID links them to the server's games when it connects").
 12. **Backups without RomM:** a row with no rom id is listed under "Can't backup without RomM" with "Link it to its RomM game first" (it has no pack identity either way).
+
+
+Platforms and Collections (2026-11-30; beyond the user's decisions — confirm with the user):
+
+13. **Installed and Emulators stay top-level rows; only game platforms fold under Platforms.** Emulators isn't a game platform and has its own view (file rows, not covers), so nesting it would hide the one non-game row among games. It sits right after Installed (it no longer sorts among the platforms).
+14. **Selecting Platforms shows an overview of platform tiles**, mirroring Collections: cover strip, name, "4 games on RomM · 1 installed", and "No default emulator" when it applies, with a Settings › Systems button. Selecting the row's name also opens a folded list; the chevron alone folds.
+15. **Folded while one of its views is open, Platforms or Collections holds the selection** (the selected fill and bar, "Showing Platforms › PlayStation"), the same pattern as a closed group heading and itch.io's Collections row.
+16. **Order inside each group:** yours: Favourites first, then by name; public: by name, then by owner. Collections are only "yours" by `user_id`, so your own public collection stays in Yours.
+17. **The separator is a captioned hairline, "Public"**, not a row and not a heading button: it can't be focused or selected. With none of your own, the caption stays (it still says whose lists these are) but loses the hairline; the overview says "None of your own yet…" in place of Yours.
+18. **A public collection shows its owner as "by admin"** in the tile line, the collection's count line and the rail row's tooltip; never in the rail row itself (no room).
+19. **Smart is marked with a small funnel**, plus the word "Smart" in tiles and the "Smart · <rule>" header chip, which shows `filter_summary`. Favourites gets a small star. No other collection icons.
+20. **Your own public collection** stays in Yours with "Public" in its tile line and a "Public" header chip; no rail mark.
+21. **The tile prefers the collection's own cover** (`path_cover_small` / `url_cover`), else up to four game covers (`path_covers_small`), else the RomM mark.
+22. **Games for systems GRID can't play show and install, as on their platform row**; the header gets the platform screen's emulator chip, worded for a mix ("No default emulator: Atari Jaguar"), opening Settings › Systems. Emulators-platform files in a collection don't show ("1 not shown").
+23. **A collection's grid keeps RomM's order** (no Sort control), has platform tags, Backup all N… and Refresh; counts are "5 games · 2 installed". The rail count is the games the grid shows.
+24. **Overview search filters tiles** (by name, and owner for collections); empty and loading collection states follow the itch.io ones; a smart collection with no games says its rule instead of "is empty".
 
 ## Notes for implementers
 
