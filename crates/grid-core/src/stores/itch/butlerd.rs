@@ -139,6 +139,19 @@ fn rpc_text(message: &str, api_messages: &[String]) -> String {
     }
 }
 
+/// itch.io refused the saved credential's scope (HTTP 403, "api key does not
+/// permit `<scope>`"): an API key the itch app or command-line butler made
+/// is limited to what those tools need. Only itch.io's own message words are
+/// read; nothing is logged.
+pub fn is_scope_refusal(error: &ButlerdError) -> bool {
+    match error {
+        ButlerdError::Rpc { api_messages, .. } => api_messages
+            .iter()
+            .any(|m| m.to_ascii_lowercase().contains("does not permit")),
+        _ => false,
+    }
+}
+
 impl From<ButlerdError> for StoreError {
     fn from(error: ButlerdError) -> StoreError {
         match error {
@@ -2337,5 +2350,21 @@ mod tests {
         let config = DaemonConfig::new(script, db_dir, "0.0.0-test");
         let error = start_retrying(&config).await.unwrap_err();
         assert!(matches!(error, ButlerdError::BadListenLine), "{error:?}");
+    }
+
+    #[test]
+    fn a_scope_refusal_is_told_apart_from_other_refusals() {
+        let rpc = |msgs: &[&str]| ButlerdError::Rpc {
+            method: "Fetch.ProfileCollections".into(),
+            code: 12000,
+            message: "itch.io API error (403)".into(),
+            api_messages: msgs.iter().map(|m| m.to_string()).collect(),
+        };
+        assert!(is_scope_refusal(&rpc(&[
+            "api key does not permit `profile:collections`"
+        ])));
+        assert!(!is_scope_refusal(&rpc(&["invalid game"])));
+        assert!(!is_scope_refusal(&rpc(&[])));
+        assert!(!is_scope_refusal(&ButlerdError::Disconnected));
     }
 }

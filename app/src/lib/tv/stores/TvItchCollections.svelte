@@ -93,6 +93,7 @@
         card(ITCH_UNOWNED_TV.card(true));
         return;
       case 'open_itch':
+      case 'open_keys':
         return;
     }
   }

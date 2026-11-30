@@ -38,7 +38,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -53,7 +53,7 @@ use grid_core::library::LibraryError;
 use grid_core::stores::gog::install::removal_refusal;
 use grid_core::stores::itch::auth::{self, ItchAuthError, ItchLogin, CALLBACK_TIMEOUT};
 use grid_core::stores::itch::butlerd::{
-    ButlerdError, Client, Daemon, DaemonConfig, Uploads, ITCH_ADDRESS,
+    self as butlerd, ButlerdError, Client, Daemon, DaemonConfig, Uploads, ITCH_ADDRESS,
 };
 use grid_core::stores::itch::collections::{self as itch_collections, ItchCollectionEntry};
 use grid_core::stores::itch::install::{
@@ -69,6 +69,7 @@ use grid_core::stores::itch::update::{self, ItchUpdate};
 use grid_core::stores::itch::{
     browser_scopes_cover, ItchMeta, ITCH_CLIENT_ID, ITCH_FOLDER, ITCH_REDIRECT_URI, ITCH_SCOPES,
 };
+use grid_core::stores::offline::default_prefix;
 use grid_core::stores::paths;
 use grid_core::stores::tools::{self, StoreTool};
 use grid_core::stores::{GameKey, StoreError, StoreKind, SyncMode};
@@ -188,6 +189,9 @@ pub mod collections_code {
     pub const NETWORK: &str = "network";
     /// butler is missing or didn't answer.
     pub const BUTLER_FAILED: &str = "butler_failed";
+    /// itch.io refused the API key's scope: a limited key (one the itch
+    /// app or butler made) that can't read collections.
+    pub const KEY_LIMITED: &str = "key_limited";
     /// Anything else (itch.io refused): the message says.
     pub const OTHER: &str = "other";
 }
@@ -214,6 +218,10 @@ const COLLECTIONS_NEED_KEY: &str =
     "itch.io shows your collections to GRID only when you sign in with an API key.";
 const COLLECTIONS_NETWORK: &str = "GRID couldn\u{2019}t reach itch.io. Check your connection.";
 const COLLECTIONS_BUTLER: &str = "butler isn\u{2019}t working. Try again in a moment.";
+const COLLECTIONS_KEY_LIMITED: &str = "itch.io doesn\u{2019}t let this API key read collections.";
+/// What [`RealItch`] reports for a scope refusal ([`butlerd::is_scope_refusal`]),
+/// so the service can tell it apart without reading itch.io's words.
+const SCOPE_REFUSED: &str = "itch.io API key scope refused";
 const COLLECTIONS_OTHER: &str = "itch.io couldn\u{2019}t load your collections. Try again later.";
 const COLLECTION_OTHER: &str = "itch.io couldn\u{2019}t load this collection. Try again later.";
 
@@ -262,6 +270,16 @@ fn login_failure(error: ButlerdError) -> StoreError {
             StoreError::Network(STORE_NAME.to_string())
         }
         other => other.into(),
+    }
+}
+
+/// A failed collections call: a scope refusal as [`SCOPE_REFUSED`], else as
+/// any other butler call.
+fn collections_failure(error: ButlerdError) -> StoreError {
+    if butlerd::is_scope_refusal(&error) {
+        StoreError::Refused(SCOPE_REFUSED.to_string())
+    } else {
+        login_failure(error)
     }
 }
 
@@ -683,7 +701,10 @@ impl ItchApi for RealItch {
     fn collections(&self, profile_id: i64) -> BoxFut<'_, Result<Vec<Collection>, StoreError>> {
         Box::pin(async move {
             let client = self.butler.client().await?;
-            client.collections(profile_id).await.map_err(login_failure)
+            client
+                .collections(profile_id)
+                .await
+                .map_err(collections_failure)
         })
     }
     fn collection_games(
@@ -697,7 +718,7 @@ impl ItchApi for RealItch {
             client
                 .collection_games(profile_id, collection_id, fresh)
                 .await
-                .map_err(login_failure)
+                .map_err(collections_failure)
         })
     }
     fn check_updates(
@@ -1556,6 +1577,9 @@ impl ItchStore {
                     collections_code::NOT_CONNECTED,
                     COLLECTIONS_NOT_CONNECTED,
                 )
+            }
+            StoreError::Refused(why) if why == SCOPE_REFUSED => {
+                ItchCollectionsError::new(collections_code::KEY_LIMITED, COLLECTIONS_KEY_LIMITED)
             }
             _ => ItchCollectionsError::new(collections_code::OTHER, other),
         };
@@ -2523,10 +2547,13 @@ impl StoreBackend for ItchStore {
         row: InstalledGame,
         settings: &StoreGameSettings,
     ) -> InstalledGame {
-        apply_game_settings(row, settings)
+        apply_game_settings(row, settings, Host::current())
     }
     fn windows_version(&self, row: &InstalledGame) -> bool {
         is_windows_build(row)
+    }
+    fn executable_builds(&self, row: &InstalledGame) -> Vec<bool> {
+        executable_builds(row, Host::current())
     }
     fn cloud_enabled(&self, _row: &InstalledGame) -> bool {
         false
@@ -2576,17 +2603,74 @@ fn is_windows_build(row: &InstalledGame) -> bool {
     ItchMeta::from_json(&row.store_meta).platform == TargetPlatform::Windows.as_str()
 }
 
+/// Game Settings' executable list for an itch row, best first: the
+/// installed build's programs, then (on a Linux host, where a Windows build
+/// runs through Proton) the other build's, so a game whose build GRID
+/// guessed wrong can be switched by picking its program.
+fn executable_builds(row: &InstalledGame, host: Host) -> Vec<bool> {
+    let windows = is_windows_build(row);
+    if host.runs_windows_via_proton() {
+        vec![windows, !windows]
+    } else {
+        vec![windows]
+    }
+}
+
+/// Whether `path` is a Windows program (`.exe`).
+fn is_exe(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+}
+
+/// The row as `platform`'s build: the meta's platform, the registry slug,
+/// and the Wine prefix (the game's own, made on first launch) for a Windows
+/// build that runs through Proton; none for a native one.
+fn switch_build(mut row: InstalledGame, platform: TargetPlatform, host: Host) -> InstalledGame {
+    let mut meta = ItchMeta::from_json(&row.store_meta);
+    meta.platform = platform.as_str().to_string();
+    if platform.needs_proton(host) {
+        let prefix = meta
+            .prefix
+            .clone()
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| {
+                default_prefix(Path::new(row.native_game_dir.trim()))
+                    .to_string_lossy()
+                    .into_owned()
+            });
+        meta.prefix = Some(prefix.clone());
+        row.native_wineprefix = prefix;
+    } else {
+        row.native_wineprefix = String::new();
+    }
+    row.platform_slug = platform.slug().to_string();
+    row.store_meta = meta.to_json();
+    row
+}
+
 /// The row after Game Settings' Save: a different executable becomes the
-/// user's pin (an update keeps it); the compat tool only for a Windows
-/// build. No cloud saves.
+/// user's pin (an update keeps it). On a Linux host a picked `.exe` makes
+/// the row its Windows build (through Proton), and a picked Linux program
+/// its Linux build. The compat tool only for a Windows build. No cloud
+/// saves.
 pub(crate) fn apply_game_settings(
     mut row: InstalledGame,
     settings: &StoreGameSettings,
+    host: Host,
 ) -> InstalledGame {
     let executable = settings.executable.trim();
     if !executable.is_empty() && executable != row.native_executable_path {
         row.native_executable_path = executable.to_string();
         row.native_launch_source = LAUNCH_SOURCE_USER.to_string();
+        if host.runs_windows_via_proton() && is_exe(executable) != is_windows_build(&row) {
+            let platform = if is_exe(executable) {
+                TargetPlatform::Windows
+            } else {
+                TargetPlatform::Linux
+            };
+            row = switch_build(row, platform, host);
+        }
     }
     row.native_launch_parameters = settings.launch_parameters.trim().to_string();
     row.native_compat_tool = if is_windows_build(&row) || !row.native_wineprefix.is_empty() {
@@ -4577,7 +4661,7 @@ mod tests {
             wineprefix: String::new(),
             cloud_saves: true,
         };
-        let saved = apply_game_settings(row, &settings);
+        let saved = apply_game_settings(row, &settings, LINUX_HOST);
         assert_eq!(
             saved.native_executable_path,
             "/games/itch.io/1/other.x86_64"
@@ -4588,9 +4672,58 @@ mod tests {
             saved.native_compat_tool, "",
             "a Linux build takes no compat tool"
         );
-        let saved = apply_game_settings(installed_row("1", "windows"), &settings);
+        let exe = StoreGameSettings {
+            executable: "/games/itch.io/1/Other.exe".into(),
+            ..settings
+        };
+        let saved = apply_game_settings(installed_row("1", "windows"), &exe, LINUX_HOST);
         assert_eq!(saved.native_compat_tool, "GE-Proton9-20");
         assert!(is_windows_build(&saved));
+    }
+
+    const LINUX_HOST: Host = Host {
+        os: HostOs::Linux,
+        arch: HostArch::Amd64,
+    };
+
+    #[test]
+    fn picking_an_exe_makes_a_linux_row_its_windows_build_and_back() {
+        // GRID took a Windows build's stray `.sh` for a Linux build.
+        let mut row = installed_row("1", "linux");
+        row.native_executable_path = "/games/itch.io/1/run.sh".into();
+        row.platform_slug = "linux".into();
+        assert_eq!(executable_builds(&row, LINUX_HOST), [false, true]);
+        let settings = |exe: &str| StoreGameSettings {
+            install_dir: String::new(),
+            executable: exe.into(),
+            exe_user_pinned: false,
+            launch_parameters: String::new(),
+            compat_tool: "GE-Proton9-20".into(),
+            wineprefix: String::new(),
+            cloud_saves: false,
+        };
+        let win = apply_game_settings(row, &settings("/games/itch.io/1/Frog.EXE"), LINUX_HOST);
+        assert!(is_windows_build(&win));
+        assert_eq!(win.platform_slug, "win");
+        assert_eq!(win.native_wineprefix, "/games/itch.io/1/prefix");
+        assert_eq!(
+            ItchMeta::from_json(&win.store_meta).prefix.as_deref(),
+            Some("/games/itch.io/1/prefix")
+        );
+        assert_eq!(win.native_compat_tool, "GE-Proton9-20");
+        assert_eq!(win.native_launch_source, LAUNCH_SOURCE_USER);
+        assert_eq!(executable_builds(&win, LINUX_HOST), [true, false]);
+        let back = apply_game_settings(win, &settings("/games/itch.io/1/frog.x86_64"), LINUX_HOST);
+        assert!(!is_windows_build(&back));
+        assert_eq!(back.platform_slug, "linux");
+        assert_eq!(back.native_wineprefix, "");
+        assert_eq!(back.native_compat_tool, "");
+        // On Windows the build never switches, and only `.exe`s are listed.
+        let windows_host = Host {
+            os: HostOs::Windows,
+            arch: HostArch::Amd64,
+        };
+        assert_eq!(executable_builds(&back, windows_host), [false]);
     }
 
     // --- addresses and IPC -----------------------------------------------------------
@@ -4898,6 +5031,10 @@ mod tests {
         assert!(!refused.message.contains("secret words"), "{refused:?}");
         let json = serde_json::to_value(&refused).unwrap();
         assert_eq!(json["code"], "other");
+        *h.fake.collections.lock().unwrap() = Some(Err(SCOPE_REFUSED));
+        let refused = h.service.collections().await.unwrap_err();
+        assert_eq!(refused.code, collections_code::KEY_LIMITED);
+        assert_eq!(h.service.status().connection, StoreConnection::Connected);
         *h.fake.collections.lock().unwrap() = Some(Err("expired"));
         let refused = h.service.collections().await.unwrap_err();
         assert_eq!(refused.code, collections_code::NOT_CONNECTED);

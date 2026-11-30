@@ -239,6 +239,12 @@ pub trait StoreBackend: Send + Sync + 'static {
     /// Whether the installed version is the Windows one (Game Settings'
     /// executable list).
     fn windows_version(&self, row: &InstalledGame) -> bool;
+    /// Which builds' executables Game Settings lists, best first (`true` =
+    /// Windows `.exe`s). One store's installed version is fixed; itch.io's
+    /// can switch (a Linux host lists both, see `ItchStore`).
+    fn executable_builds(&self, row: &InstalledGame) -> Vec<bool> {
+        vec![self.windows_version(row)]
+    }
 
     // cloud saves
     /// The store switch and the game's own.

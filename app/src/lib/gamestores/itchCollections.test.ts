@@ -108,6 +108,7 @@ describe('errors', () => {
     expect(itchCollectionsErrorOf(Object.assign(new Error('x'), { code: 'needs_api_key' }))).toEqual({ code: 'needs_api_key', message: 'x' });
     expect(itchCollectionsErrorOf({ code: 'weird', message: 'm' }).code).toBe('other');
     expect(itchCollectionsErrorOf('boom')).toEqual({ code: 'other', message: 'boom' });
+    expect(itchCollectionsErrorOf({ code: 'key_limited', message: 'm' }).code).toBe('key_limited');
   });
 });
 
@@ -337,5 +338,19 @@ describe('cards and the API key', () => {
     expect(itchCanSwitchToKey(connected('api_key'))).toBe(false);
     expect(itchCanSwitchToKey({ ...connected('browser'), connection: 'expired' })).toBe(false);
     expect(itchCanSwitchToKey(null)).toBe(false);
+  });
+});
+
+describe('a limited API key', () => {
+  it('the overview says the key can’t read collections and offers a new key, not Retry', () => {
+    const state = { ...emptyItchCols(), phase: 'error' as const, code: 'key_limited' as const, message: 'x' };
+    const desk = itchOverviewPanel(state, 'desktop')!;
+    expect(desk.title).toBe('This API key can’t read collections');
+    expect(desk.tone).toBe('');
+    expect(desk.actions.map((a) => a.act)).toEqual(['use_key', 'open_keys']);
+    expect(desk.testId).toBe('itch-collections-key-limited');
+    const tv = itchOverviewPanel(state, 'tv')!;
+    expect(tv.actions.map((a) => a.act)).toEqual(['use_key']);
+    expect(tv.body).toContain('on-screen keyboard');
   });
 });

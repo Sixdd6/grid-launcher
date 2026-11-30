@@ -1008,7 +1008,7 @@ pub async fn store_game_executables(
     let (backend, _, _) = backend_for_key(&state, &key)?;
     let install = install_service(&state)?;
     let row = store_row(&install, &key).await?;
-    let windows = backend.windows_version(&row);
+    let builds = backend.executable_builds(&row);
     let dir = [row.native_game_dir.trim(), row.extracted_dir.trim()]
         .into_iter()
         .find(|dir| !dir.is_empty())
@@ -1023,10 +1023,18 @@ pub async fn store_game_executables(
         .collect();
     let title = row.title.clone();
     tokio::task::spawn_blocking(move || {
-        grid_core::library::specials::native::store_executables(&dir, &title, windows, &skip)
-            .into_iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect()
+        let mut found: Vec<String> = Vec::new();
+        for windows in builds {
+            for path in grid_core::library::specials::native::store_executables(
+                &dir, &title, windows, &skip,
+            ) {
+                let path = path.to_string_lossy().into_owned();
+                if !found.contains(&path) {
+                    found.push(path);
+                }
+            }
+        }
+        found
     })
     .await
     .map_err(err)

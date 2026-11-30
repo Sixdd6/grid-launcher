@@ -54,6 +54,8 @@ follows it.
 
 ## Collections contract (2026-11-29)
 
+- A limited API key (made by the itch app or butler) is refused for collections with HTTP 403 "api key does not permit `profile:collections`" (seen on a real account 2026-11-30). `butlerd::is_scope_refusal` spots it; the commands reject with code `key_limited`, and the UI offers a new key. Keys made on itch.io's API keys page are unscoped.
+
 - butlerd: `Fetch.ProfileCollections {profileId, limit, cursor?, fresh}` → `{items: Collection[],
   nextCursor?, stale?}`; `Fetch.Collection.Games {profileId, collectionId, limit, cursor?, fresh}` →
   `{items: CollectionGame{collectionId, gameId, game, position, blurb}[], nextCursor?, stale?}`. Both read

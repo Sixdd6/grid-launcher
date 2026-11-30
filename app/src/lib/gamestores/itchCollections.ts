@@ -39,6 +39,8 @@ export const ITCH_COLS_FOLD = 'itch:collections';
 
 /** itch.io's page of the person's collections (No collections yet › Open itch.io). */
 export const ITCH_MY_COLLECTIONS_URL = 'https://itch.io/my-collections';
+/** itch.io's API keys page (Settings › API keys), where a new key is made. */
+export const ITCH_API_KEYS_URL = 'https://itch.io/user/settings/api-keys';
 
 // ── The load state ───────────────────────────────────────────────────────
 
@@ -61,7 +63,7 @@ export function emptyItchCols(): ItchColsState {
 
 /** A refused collections command as GRID reads it: `{code, message}` (an `ItchCollectionsError`), or `other` with the text. */
 export function itchCollectionsErrorOf(err: unknown): { code: ItchCollectionsCode; message: string } {
-  const codes: readonly string[] = ['not_connected', 'needs_api_key', 'network', 'butler_failed', 'other'];
+  const codes: readonly string[] = ['not_connected', 'needs_api_key', 'network', 'butler_failed', 'key_limited', 'other'];
   if (err && typeof err === 'object') {
     const o = err as { code?: unknown; message?: unknown };
     const code = typeof o.code === 'string' && codes.includes(o.code) ? (o.code as ItchCollectionsCode) : 'other';
@@ -301,7 +303,7 @@ export function itchTiles(state: ItchColsState, showUnowned: boolean): ItchTile[
 
 // ── Panels ───────────────────────────────────────────────────────────────
 
-export type ItchColAct = 'refresh' | 'retry' | 'use_key' | 'open_itch' | 'show_unowned';
+export type ItchColAct = 'refresh' | 'retry' | 'use_key' | 'open_itch' | 'open_keys' | 'show_unowned';
 export type ItchColPanel = {
   tone: '' | 'err';
   title: string;
@@ -320,6 +322,26 @@ const NETWORK_BODY: Record<ItchMode, string> = {
 /** The body of a load that failed: the network words, else GRID's own message for it. */
 function failBody(code: ItchCollectionsCode | '', message: string, mode: ItchMode): string {
   return code === 'network' || code === '' || message.trim() === '' ? NETWORK_BODY[mode] : message;
+}
+
+/** itch.io refused the API key's scope: a limited key, which a new key from itch.io's API keys page fixes. Not an error tone: nothing is broken. */
+function keyLimitedPanel(mode: ItchMode, testId: string): ItchColPanel {
+  return {
+    tone: '',
+    title: 'This API key can’t read collections',
+    body:
+      mode === 'tv'
+        ? 'itch.io limits some API keys, like ones the itch app or butler made. Make a new key on itch.io’s API keys page (Settings › API keys) and type it here with the on-screen keyboard. Your games and installs stay as they are.'
+        : 'itch.io limits some API keys, like ones the itch app or butler made. Make a new key on itch.io’s API keys page and use it here. Your games and installs stay as they are.',
+    actions:
+      mode === 'tv'
+        ? [{ label: 'Use a new API key', act: 'use_key', primary: true }]
+        : [
+            { label: 'Use a new API key', act: 'use_key', primary: true },
+            { label: 'Open API keys page', act: 'open_keys', primary: false },
+          ],
+    testId,
+  };
 }
 
 /** The panel in place of the tiles, or `null` while they show (or load). */
@@ -356,6 +378,7 @@ export function itchOverviewPanel(state: ItchColsState, mode: ItchMode): ItchCol
     };
   }
   if (v === 'fail') {
+    if (state.code === 'key_limited') return keyLimitedPanel(mode, 'itch-collections-key-limited');
     return {
       tone: 'err',
       title: 'Couldn’t load your collections',
@@ -441,6 +464,7 @@ export function itchColPanel(v: ItchColGrid, games: ItchColGames | undefined, mo
   const t = v.title;
   switch (v.state) {
     case 'fail':
+      if (games?.code === 'key_limited') return keyLimitedPanel(mode, 'itch-collection-key-limited');
       return {
         tone: 'err',
         title: `Couldn’t load ${t}`,

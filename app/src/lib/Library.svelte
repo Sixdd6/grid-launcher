@@ -123,6 +123,7 @@
     ITCH_COLS_FOLD,
     ITCH_COLS_KEY,
     ITCH_MY_COLLECTIONS_URL,
+    ITCH_API_KEYS_URL,
     ITCH_UNOWNED_SWITCH,
     itchColLoading,
     itchColNoMatch,
@@ -477,6 +478,9 @@
         return;
       case 'open_itch':
         void openItchPage(ITCH_MY_COLLECTIONS_URL);
+        return;
+      case 'open_keys':
+        void openItchPage(ITCH_API_KEYS_URL);
         return;
       case 'show_unowned':
         setItchShowUnowned(true);

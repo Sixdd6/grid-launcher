@@ -1488,7 +1488,7 @@ export type ItchCollectionGame = {
  * Why `itchCollections` / `itchCollectionGames` refused (the promise rejects
  * with `{code, message}`; the message is GRID's own words).
  */
-export type ItchCollectionsCode = 'not_connected' | 'needs_api_key' | 'network' | 'butler_failed' | 'other';
+export type ItchCollectionsCode = 'not_connected' | 'needs_api_key' | 'network' | 'butler_failed' | 'key_limited' | 'other';
 export type ItchCollectionsError = { code: ItchCollectionsCode; message: string };
 /** Steam's part of `StoreStatus` (Phase 4). Never the Web API key, nor any part of it. */
 export type SteamCard = {

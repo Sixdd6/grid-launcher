@@ -15,6 +15,9 @@
 //! - the candidate's arch must run here ([`arch_rank`]): the host's own or
 //!   `universal` first, an unknown arch next, 32-bit x86 on a 64-bit x86
 //!   host last; anything else (arm64 on x86) is left out;
+//! - when the upload lists its platforms, a candidate for a build it doesn't
+//!   list is left out: a Windows upload's stray `.sh` (a developer's
+//!   leftover) never wins over its `.exe`;
 //! - a target in the game's Wine prefix, or outside its folder, is left out;
 //! - ties keep butler's order (its host preference);
 //! - the `.itch.toml` action's arguments come along.
@@ -219,14 +222,17 @@ fn target_rel(target: &LaunchTarget, install_dir: &Path) -> Option<PathBuf> {
 }
 
 /// The target butler found that GRID runs (see the module rules), `None`
-/// when none qualifies. `skip` holds folders a target must not be in (the
-/// game's Wine prefix).
+/// when none qualifies. `platforms` are the upload's (a build it doesn't
+/// list is left out, unless it lists none); `skip` holds folders a target
+/// must not be in (the game's Wine prefix).
 pub fn pick_target(
     targets: &[LaunchTarget],
     install_dir: &Path,
     host: Host,
+    platforms: &Platforms,
     skip: &[PathBuf],
 ) -> Option<PickedTarget> {
+    let listed = lists_any_platform(platforms);
     let mut best: Option<((u8, u8), PickedTarget)> = None;
     for target in targets {
         let Some(strategy) = target.strategy.as_ref() else {
@@ -241,6 +247,9 @@ pub fn pick_target(
         let Some((platform, tier)) = flavor_platform(&candidate.flavor, host) else {
             continue;
         };
+        if listed && !platform.listed_in(platforms) {
+            continue;
+        }
         let Some(arch) = arch_rank(&candidate.arch, host) else {
             continue;
         };
@@ -289,14 +298,7 @@ pub fn find_executable(
     platforms: &Platforms,
     skip: &[PathBuf],
 ) -> Option<PickedTarget> {
-    let unlisted = platforms == &Platforms::default()
-        || ![
-            TargetPlatform::Linux,
-            TargetPlatform::Windows,
-            TargetPlatform::Macos,
-        ]
-        .iter()
-        .any(|p| p.listed_in(platforms));
+    let unlisted = !lists_any_platform(platforms);
     let wanted = |platform: TargetPlatform| unlisted || platform.listed_in(platforms);
     let mut order: Vec<TargetPlatform> = Vec::new();
     let native = host.native_platform();
@@ -325,6 +327,17 @@ pub fn find_executable(
     None
 }
 
+/// Whether the upload names any build (Linux, Windows or macOS).
+fn lists_any_platform(platforms: &Platforms) -> bool {
+    [
+        TargetPlatform::Linux,
+        TargetPlatform::Windows,
+        TargetPlatform::Macos,
+    ]
+    .iter()
+    .any(|p| p.listed_in(platforms))
+}
+
 /// What GRID launches: butler's best target ([`pick_target`]), else GRID's
 /// own find ([`find_executable`]). `None`: neither found anything (the row
 /// is written with a blank executable and Game Settings asks).
@@ -336,7 +349,7 @@ pub fn choose_target(
     platforms: &Platforms,
     skip: &[PathBuf],
 ) -> Option<PickedTarget> {
-    pick_target(targets, install_dir, host, skip)
+    pick_target(targets, install_dir, host, platforms, skip)
         .or_else(|| find_executable(install_dir, title, host, platforms, skip))
 }
 
@@ -380,7 +393,8 @@ mod tests {
     }
 
     fn pick(targets: &[LaunchTarget], host: Host) -> Option<(String, TargetPlatform)> {
-        pick_target(targets, &dir(), host, &[]).map(|p| (p.target.path, p.platform))
+        pick_target(targets, &dir(), host, &Platforms::default(), &[])
+            .map(|p| (p.target.path, p.platform))
     }
 
     #[test]
@@ -399,7 +413,7 @@ mod tests {
         );
         assert_eq!(pick(&targets, MAC), None, "no Proton on macOS");
         // Only the Windows build: it runs through Proton on Linux.
-        let picked = pick_target(&targets[..1], &dir(), LINUX, &[]).unwrap();
+        let picked = pick_target(&targets[..1], &dir(), LINUX, &Platforms::default(), &[]).unwrap();
         assert_eq!(picked.platform, TargetPlatform::Windows);
         assert!(picked.platform.needs_proton(LINUX));
         assert!(!picked.platform.needs_proton(WINDOWS));
@@ -481,7 +495,7 @@ mod tests {
             path: "bin/frog".into(),
             args: vec!["--fullscreen".into(), "-v".into()],
         });
-        let picked = pick_target(&[t], &dir(), LINUX, &[]).unwrap();
+        let picked = pick_target(&[t], &dir(), LINUX, &Platforms::default(), &[]).unwrap();
         assert_eq!(picked.target.path, "bin/frog");
         assert_eq!(
             picked.target.args,
@@ -509,7 +523,14 @@ mod tests {
         );
         let game = target("native", "Frog.exe", "windows", "");
         let skip = [dir().join("prefix")];
-        let picked = pick_target(&[in_prefix, game], &dir(), LINUX, &skip).unwrap();
+        let picked = pick_target(
+            &[in_prefix, game],
+            &dir(),
+            LINUX,
+            &Platforms::default(),
+            &skip,
+        )
+        .unwrap();
         assert_eq!(picked.target.path, "Frog.exe");
     }
 
@@ -610,5 +631,24 @@ mod tests {
         assert_eq!(TargetPlatform::Linux.slug(), "linux");
         assert_eq!(TargetPlatform::Macos.slug(), "mac");
         assert_eq!(TargetPlatform::parse("osx"), None);
+    }
+
+    #[test]
+    fn a_windows_uploads_stray_script_never_wins_over_its_exe() {
+        // A Windows build that shipped a developer's leftover `.sh`.
+        let targets = [
+            target("native", "run.sh", "script", "amd64"),
+            target("native", "Frog.exe", "windows", "amd64"),
+        ];
+        let picked = pick_target(&targets, &dir(), LINUX, &platforms(true, false), &[]).unwrap();
+        assert_eq!(picked.target.path, "Frog.exe");
+        assert_eq!(picked.platform, TargetPlatform::Windows);
+        // An upload that lists both builds, or none, still prefers Linux.
+        let both = pick_target(&targets, &dir(), LINUX, &platforms(true, true), &[]).unwrap();
+        assert_eq!(both.target.path, "run.sh");
+        let none = pick_target(&targets, &dir(), LINUX, &Platforms::default(), &[]).unwrap();
+        assert_eq!(none.target.path, "run.sh");
+        // Only the leftover script: nothing qualifies, GRID's own find runs.
+        assert!(pick_target(&targets[..1], &dir(), LINUX, &platforms(true, false), &[]).is_none());
     }
 }
