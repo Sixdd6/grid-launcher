@@ -3,14 +3,27 @@
   // of the grid"; prototype `stState` and the loading skeleton): a panel
   // with the store's mark, a title, one line and its action, or "Loading
   // your GOG games…" over skeleton covers.
+  import type { Snippet } from 'svelte';
   import type { StoreSource } from '../../api';
   import type { StorePanel } from '../view';
   import StoreMark from './StoreMark.svelte';
 
-  /** A store view's panel, or another view's in the same shape (itch.io's collections). */
+  /** A store view's panel, or another view's in the same shape (itch.io's and RomM's collections). */
   type Panel = Omit<StorePanel, 'actions'> & { actions: { label: string; act: A; primary: boolean; disabled?: boolean }[] };
 
-  let { panel, source, onAct }: { panel: Panel; source: StoreSource; onAct: (act: A) => void } = $props();
+  let {
+    panel,
+    source = undefined,
+    mark = undefined,
+    onAct,
+  }: {
+    panel: Panel;
+    /** The store whose mark the panel shows. */
+    source?: StoreSource;
+    /** Another mark in its place (RomM's). */
+    mark?: Snippet;
+    onAct: (act: A) => void;
+  } = $props();
 </script>
 
 {#if panel.kind === 'loading'}
@@ -24,7 +37,7 @@
   </div>
 {:else}
   <div class="st-state {panel.tone}" data-testid={panel.testId}>
-    <span class="st-ico"><StoreMark {source} size="lg" /></span>
+    <span class="st-ico">{#if mark}{@render mark()}{:else if source}<StoreMark {source} size="lg" />{/if}</span>
     <h3>{panel.title}</h3>
     {#if panel.body}<p>{panel.body}</p>{/if}
     {#if panel.actions.length > 0}

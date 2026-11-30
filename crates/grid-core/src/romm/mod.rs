@@ -574,6 +574,17 @@ const PAGE_SIZE: usize = 200;
 /// against a small home server.
 const PAGE_CONCURRENCY: usize = 4;
 
+/// How many covers a Platforms overview tile shows (a strip of four).
+const PLATFORM_COVERS: usize = 4;
+
+/// One platform's first covers ([`RommClient::platform_covers`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlatformCovers {
+    pub platform_id: i64,
+    /// 0–4 absolute URLs on the server's host; load each through `ensure_image`.
+    pub covers: Vec<String>,
+}
+
 /// The one query pair that narrows an `/api/roms` listing: `platform_ids`,
 /// `collection_id` or `smart_collection_id`.
 pub(crate) type RomsFilter = (&'static str, String);
@@ -731,6 +742,45 @@ impl RommClient {
         );
         let page: Paged<RawGameSummary> = self.get_json("/api/roms", &query).await?;
         Ok(self.summaries(page.items))
+    }
+
+    /// The first [`PLATFORM_COVERS`] games' covers of each platform in
+    /// `platform_ids`, for the Library's Platforms overview tiles: one small
+    /// `/api/roms` page per platform (`limit` = 4, RomM's default order, no
+    /// total and no side payloads), [`PAGE_CONCURRENCY`] at a time. A
+    /// platform whose page fails gets no covers (the tile shows the RomM
+    /// mark); the call itself never fails. Covers are the small cover, else
+    /// the large one, resolved and host-filtered like every summary's.
+    pub async fn platform_covers(&self, platform_ids: &[i64]) -> Vec<PlatformCovers> {
+        futures_util::stream::iter(platform_ids.iter().copied())
+            .map(|id| async move {
+                let mut query = games_page_query(&platform_filter(id), 0, false, false);
+                for pair in query.iter_mut() {
+                    if pair.0 == "limit" {
+                        pair.1 = PLATFORM_COVERS.to_string();
+                    }
+                }
+                let covers = match self
+                    .get_json::<Paged<RawGameSummary>>("/api/roms", &query)
+                    .await
+                {
+                    Ok(page) => self
+                        .summaries(page.items)
+                        .into_iter()
+                        .filter_map(|g| g.cover_path.or(g.cover_large_path))
+                        .filter(|u| !u.is_empty())
+                        .take(PLATFORM_COVERS)
+                        .collect(),
+                    Err(_) => Vec::new(),
+                };
+                PlatformCovers {
+                    platform_id: id,
+                    covers,
+                }
+            })
+            .buffered(PAGE_CONCURRENCY)
+            .collect()
+            .await
     }
 
     fn summaries(&self, items: Vec<RawGameSummary>) -> Vec<GameSummary> {

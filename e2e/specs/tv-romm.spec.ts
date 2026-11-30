@@ -251,7 +251,14 @@ describe('tv-romm: a platform in Library › RomM', () => {
     await tvRailTo('r-romm:installed');
     // The backend leaves out empty platforms (N64).
     const rail = await tvRailKeys();
-    expect(rail.slice(rail.indexOf('fold-romm'))).toEqual(['fold-romm', 'r-romm:installed', 'r-platform:arcade', 'r-platform:snes']);
+    // The platforms nest under Platforms; Collections follows (2026-11-30, its own rows load on their own).
+    expect(rail.slice(rail.indexOf('fold-romm')).filter((k) => !k.startsWith('r-romm:collection'))).toEqual([
+      'fold-romm',
+      'r-romm:installed',
+      'r-romm:platforms',
+      'r-platform:arcade',
+      'r-platform:snes',
+    ]);
     expect(await text('tv-lib-rail-platform-snes')).toBe(`${SNES}5`);
     await assertNoClipping();
   });

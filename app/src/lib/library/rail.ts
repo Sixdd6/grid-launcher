@@ -19,6 +19,10 @@ export type RailKey =
   // The RomM group (plan 0.3): Installed, Discover and its platform rows.
   | 'romm:installed'
   | 'romm:discover'
+  // Platforms and Collections (2026-11-30): the overviews and one collection.
+  | 'romm:platforms'
+  | 'romm:collections'
+  | `romm:collection:${string}`
   | `platform:${string}`
   | `drive:${string}`
   // A store group's row (GameStores README): `store:gog:installed`, `store:gog:available`.

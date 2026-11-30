@@ -146,6 +146,21 @@ pub async fn romm_collection_games(
     client.collection_games(kind, id).await.map_err(err)
 }
 
+/// The Library's Platforms overview tiles: the first four covers of each
+/// platform in `platform_ids` (one small `/api/roms` page per platform). A
+/// platform that fails gets none; without a live client every platform gets
+/// none. Never rejects: the tiles show the RomM mark instead of covers.
+#[tauri::command]
+pub async fn romm_platform_covers(
+    state: State<'_, AppState>,
+    platform_ids: Vec<i64>,
+) -> Result<Vec<grid_core::romm::PlatformCovers>, String> {
+    let Some(client) = state.session.client() else {
+        return Ok(Vec::new());
+    };
+    Ok(client.platform_covers(&platform_ids).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -90,6 +90,13 @@ export const ICONS = {
    * decisions).
    */
   tv: 'M5 8h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5V9.5A1.5 1.5 0 0 1 5 8zM8 3.5l4 4.5 4-4.5',
+
+  /**
+   * Outline funnel: a 16-wide rim at y=5 narrowing to a 3.6-wide spout that
+   * ends at y=19.6. A RomM smart collection's mark (RommStorefront prototype
+   * `RC_FUNNEL`).
+   */
+  funnel: 'M4 5h16l-6.2 7.6v5.2l-3.6 1.8v-7Z',
 } as const;
 
 export type IconName = keyof typeof ICONS;

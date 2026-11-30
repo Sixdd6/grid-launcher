@@ -1317,6 +1317,13 @@ name), then others' public (by name). The UI is built separately against this co
   requested. A 404 on `/api/collections/smart` (an older server) gives no smart ones.
 - **Reload.** Nothing is cached in the backend; the UI calls `romm_collections` again on
   `romm-changed`, as it does for `list_platforms`.
+- **`romm_platform_covers { platformIds }`** (added with the UI, 2026-11-30) →
+  `PlatformCovers[]` = `{ platform_id, covers }`: the first four covers of each platform
+  (small, else large; resolved and host-filtered like a summary's) for the Platforms
+  overview's tiles. One `/api/roms` page per platform with `limit` 4, four at a time;
+  the UI asks once per connection, for the platforms it hasn't asked yet, only when the
+  overview opens. A platform whose page fails gets none (the tile shows the installed
+  games' covers, else the RomM mark); without a client the answer is empty. Never rejects.
 - **Dev mock and e2e.** `devMock.ts` answers both commands once
   `__gridFake.romm('connected')`. `e2e/fixtures/collections.json` gives the mock RomM own
   Favourites and Couch co-op (handmade), Super Nintendo picks (smart), friend's public

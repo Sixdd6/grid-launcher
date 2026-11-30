@@ -52,13 +52,14 @@ describe('server-emulator (c): TV Library › RomM › Emulators', () => {
     await waitTab('library');
   });
 
-  it('shows the Emulators row by name among the platform rows, with its count', async () => {
+  it('shows the Emulators row right after Installed, with its count', async () => {
     await browser.waitUntil(async () => (await tvRailKeys()).includes('r-platform:emulators'), {
       timeout: APP_START_TIMEOUT,
       timeoutMsg: 'the TV rail never showed the Emulators row',
     });
-    const rows = (await tvRailKeys()).filter((k) => k.startsWith('r-romm:') || k.startsWith('r-platform:'));
-    expect(rows).toEqual(['r-romm:installed', 'r-platform:emulators', 'r-platform:ps2']);
+    // Emulators sits right after Installed; the game platforms nest under Platforms (2026-11-30).
+    const rows = (await tvRailKeys()).filter((k) => k === 'r-romm:installed' || k === 'r-romm:platforms' || k.startsWith('r-platform:'));
+    expect(rows).toEqual(['r-romm:installed', 'r-platform:emulators', 'r-romm:platforms', 'r-platform:ps2']);
     await browser.waitUntil(async () => (await text('tv-lib-rail-platform-emulators')).includes('3'), {
       timeout: APP_START_TIMEOUT,
       timeoutMsg: 'the Emulators row never counted 3',

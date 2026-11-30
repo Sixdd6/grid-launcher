@@ -39,6 +39,11 @@
     nested?: boolean;
     /** A folded row holding the selected row: the selected fill, and this tooltip. */
     holds?: string | null;
+    /** Marks after the label (a RomM collection's): Favourites' star, a smart collection's funnel. */
+    marks?: { star: boolean; smart: boolean; smartTitle: string };
+    /** A caption drawn above this row, not a row (RomM's "Public"
+     *  separator): no hover, no focus, no count. `line`: with a hairline. */
+    separator?: { caption: string; label: string; line: boolean } | null;
   };
 
   /** A folding group of the Library rail (RommStorefront README § Library
@@ -116,7 +121,18 @@
   {/if}
 {/snippet}
 
+{#snippet marksOf(entry: RailPaneEntry)}
+  {#if entry.marks?.star}<span class="rail-mark-ic star" title="Favourites"><Icon name="star" size={11} /></span>{/if}
+  {#if entry.marks?.smart}<span class="rail-mark-ic" title={entry.marks.smartTitle}><Icon name="funnel" size={12} /></span>{/if}
+{/snippet}
+
 {#snippet row(entry: RailPaneEntry<K>)}
+    {#if entry.separator}
+      <!-- RommStorefront prototype `.rc-sep`: a captioned hairline, not a row. -->
+      <div class="rail-sep" class:first={!entry.separator.line} role="separator" aria-label={entry.separator.label}>
+        <span>{entry.separator.caption}</span>
+      </div>
+    {/if}
     {#if entry.heading}
       <span class="rail-heading" class:store-head={entry.headingMark !== undefined}>
         {#if entry.headingMark}
@@ -175,6 +191,7 @@
         <span class="rail-icon" aria-hidden="true"><Icon name={entry.icon} size={14} /></span>
       {/if}
       <span class="rail-label">{entry.label}</span>
+      {@render marksOf(entry)}
       {@render count(entry)}
     </button>
     {/if}
@@ -614,6 +631,42 @@
     background: var(--selected);
     box-shadow: inset 3px 0 0 var(--primary);
     color: var(--text-h);
+  }
+
+  /* RommStorefront prototype `.rc-mark`: small, muted, after the name; the star in the warning colour. */
+  .rail-mark-ic {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    color: var(--text-muted);
+  }
+
+  .rail-mark-ic.star {
+    color: var(--warning-text);
+  }
+
+  .rail-item.active .rail-mark-ic {
+    color: inherit;
+  }
+
+  /* RommStorefront prototype `.rc-sep`: the hairline with its "Public" caption. */
+  .rail-sep {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 8px 0 42px;
+    padding: 4px 0 2px;
+    border-top: 1px solid var(--line);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    cursor: default;
+  }
+
+  .rail-sep.first {
+    margin-top: 0;
+    border-top: 0;
   }
 
   .rail-spin {

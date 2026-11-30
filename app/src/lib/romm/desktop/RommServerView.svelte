@@ -8,8 +8,16 @@
   // rows (`platformGames`): Play for installed, Install for the rest, and
   // the installed rows the server doesn't have tagged NOT LINKED or NOT ON
   // ROMM. The rail is the Library's; this component is the body beside it.
+  //
+  // A RomM collection (RommStorefront README § RomM › Platforms and
+  // Collections › A collection) is the platform screen's grid over the
+  // collection's games, merged with every installed RomM row (a collection
+  // spans platforms; only its own games show), with platform tags, RomM's
+  // order, the collection header and its panels (loading, can't load,
+  // empty, a smart collection with no games, no search match). Emulator
+  // files never show ("1 not shown").
   import { untrack } from 'svelte';
-  import type { GameSummary, InstalledGame } from '../../api';
+  import type { GameSummary, InstalledGame, RommCollection } from '../../api';
   import Details from '../../Details.svelte';
   import UmuInstallOffer from '../../UmuInstallOffer.svelte';
   import { quickAction } from '../../games/quick';
@@ -64,6 +72,10 @@
   import { rommConnectingPanel, rommPlatformCountsLine } from '../words';
   import RommMark from '../RommMark.svelte';
   import RommPlatformHeader from './RommPlatformHeader.svelte';
+  import RommCollectionHeader from './RommCollectionHeader.svelte';
+  import StorePanel from '../../gamestores/desktop/StorePanel.svelte';
+  import { colGamesShown, colLoading, colNoEmulator, colNoMatch, colPanel, colSearchTitle, colView, rommColId, type RommColAct } from '../collections';
+  import { refreshRommCollection, rommCols, ensureRommCollection } from '../../stores/rommCollections.svelte';
 
   let {
     active,
@@ -73,6 +85,7 @@
     host,
     liveServer,
     installedRows,
+    collection = null,
   }: {
     /** The Library is the front view and this screen is selected. */
     active: boolean;
@@ -88,9 +101,17 @@
     liveServer: string;
     /** The installed RomM rows (`rommInstalledRows`). */
     installedRows: readonly InstalledGame[];
+    /** A RomM collection on show (then `row` is `null`). */
+    collection?: RommCollection | null;
   } = $props();
 
-  let discover = $derived(row === null);
+  let discover = $derived(row === null && collection === null);
+  let colId = $derived(collection ? rommColId(collection) : null);
+  let colGames = $derived(colId !== null ? rommCols.state.games[colId] : undefined);
+  let colSplit = $derived(colGamesShown(colGames?.games ?? [], catalog.platforms));
+  $effect(() => {
+    if (colId !== null) ensureRommCollection(colId);
+  });
   let serverPlatform = $derived(row?.platform ?? null);
   let platformId = $derived(serverPlatform?.id ?? null);
   /** The platform's label: the key the installed registry and the defaults use. */
@@ -117,12 +138,21 @@
 
   // The server's games for this platform, once the catalog has them; none
   // for a platform only installed games have.
-  let serverGames = $derived(platformId !== null && catalog.activePlatform === platformId ? catalog.games : []);
+  let serverGames = $derived(
+    collection !== null ? colSplit.shown : platformId !== null && catalog.activePlatform === platformId ? catalog.games : [],
+  );
   // While `listGames` runs, the list belongs to the previous platform: the
   // counts line and the empty message would both state something false.
-  let gamesLoading = $derived(platformId !== null && (catalog.activePlatform !== platformId || catalog.gamesLoading));
+  let gamesLoading = $derived(
+    collection !== null ? colGames?.phase !== 'ok' : platformId !== null && (catalog.activePlatform !== platformId || catalog.gamesLoading),
+  );
   let localRows = $derived(row === null ? [] : installedOnPlatform(installedRows, row.slug ?? '', catalog.platforms));
-  let merged = $derived(platformGames(serverGames, localRows, liveServer));
+  // A collection matches its games to every installed RomM row and keeps only its own games.
+  let merged = $derived(
+    collection !== null
+      ? platformGames(serverGames, installedRows, liveServer).filter((i) => i.kind === 'server')
+      : platformGames(serverGames, localRows, liveServer),
+  );
   let counts = $derived(platformGameCounts(merged));
   let shownIds = $derived(new Set(filterServerGames(serverGames, search).map((g) => g.id)));
   let visible = $derived(
@@ -142,6 +172,10 @@
   // The server's own slug decides nativeness (a row's slug can be `<slug>-<id>`, `railSlugs`).
   let chipsShown = $derived(showsChips(platformName, serverPlatform?.slug ?? row?.slug ?? ''));
   let firmware = $derived(catalog.firmware);
+  let colGrid = $derived(collection !== null ? colView(rommCols.state, collection, merged, colSplit.hidden, (i) => visibleSet.has(i)) : null);
+  let visibleSet = $derived(new Set(visible));
+  let colPanelView = $derived(colGrid ? colPanel(colGrid, 'desktop', host) : null);
+  let colNoEmu = $derived(collection !== null ? colNoEmulator(serverGames, catalog.platforms, catalog.defaultEmulators) : []);
   let firmwareLinks = $derived(firmwareChipLinks(firmware));
 
   const labelFor = (game: GameSummary) => catalog.labelFor(game);
@@ -163,6 +197,7 @@
   // A new row: a fresh search, focus and select mode.
   $effect(() => {
     void row?.key;
+    void colId;
     untrack(() => {
       search = '';
       focusIndex = 0;
@@ -217,11 +252,32 @@
 
   /** "Backup to drive…" on the selection bar. */
   function backUpSelection() {
-    if (selection.ids.length === 0 || platformId === null) return;
+    if (selection.ids.length === 0 || (platformId === null && collection === null)) return;
     openBackup({
-      request: backupRequest({ kind: 'games', count: selection.ids.length }, selection.ids, [platformId]),
+      request: backupRequest(
+        { kind: 'games', count: selection.ids.length },
+        selection.ids,
+        collection !== null ? [...new Set(serverGames.filter((g) => selection.ids.includes(g.id)).map((g) => g.platform_id))] : platformId === null ? [] : [platformId],
+      ),
       onQueued: leaveSelectMode,
     });
+  }
+
+  /** "Backup all N…" in a collection's header: every game it shows ("Backup Family night · 5 games"). */
+  function backUpCollection() {
+    if (collection === null || serverGames.length === 0) return;
+    openBackup({
+      request: backupRequest(
+        { kind: 'platform', platform: collection.name, count: serverGames.length },
+        serverGames.map((g) => g.id),
+        [...new Set(serverGames.map((g) => g.platform_id))],
+      ),
+    });
+  }
+
+  /** A collection's panel action, and its Refresh. */
+  function colAct(act: RommColAct) {
+    if (colId !== null && (act === 'refresh' || act === 'retry')) void refreshRommCollection(colId);
   }
 
   /** "Backup all N…" in the platform header: every server game of the platform. */
@@ -439,7 +495,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div data-testid={discover ? 'romm-discover-view' : 'romm-platform-view'} class="body">
+<div data-testid={discover ? 'romm-discover-view' : collection !== null ? 'romm-collection-view' : 'romm-platform-view'} class="body">
   {#if showLibraryBanner && !connecting}
     <div data-testid="library-path-banner" class="library-banner panel">
       <span>Set a library folder to install games.</span>
@@ -477,8 +533,18 @@
       />
     {/if}
   {:else}
-    <FoldingHeader testId="server-head" scroller={scrollEl} resetKey={row?.key} bind:folded>
+    <FoldingHeader testId="server-head" scroller={scrollEl} resetKey={row?.key ?? colId} bind:folded>
       {#snippet title()}
+        {#if colGrid}
+          <RommCollectionHeader
+            grid={colGrid}
+            {host}
+            noEmulator={colNoEmu}
+            onSystems={openSystems}
+            onBackupAll={backUpCollection}
+            onRefresh={() => colAct('refresh')}
+          />
+        {:else}
         <RommPlatformHeader
           name={platformName}
           counts={gamesLoading ? null : rommPlatformCountsLine(row?.count ?? counts.onRomm, counts.installed, counts.onlyHere)}
@@ -491,6 +557,7 @@
           onBackupAll={backUpPlatform}
           onOpenSystems={() => openSystems(platformName)}
         />
+        {/if}
       {/snippet}
       {#snippet toolbar()}
         <div class="toolbar">
@@ -498,8 +565,8 @@
             data-testid="server-search"
             class="search"
             type="search"
-            placeholder={serverSearchPlaceholder(folded, platformName)}
-            aria-label="Search this platform"
+            placeholder={collection !== null ? (folded ? `${colSearchTitle(collection.name)}…` : 'Search by title') : serverSearchPlaceholder(folded, platformName)}
+            aria-label={collection !== null ? 'Search this collection' : 'Search this platform'}
             bind:this={searchEl}
             bind:value={search}
             onkeydown={onSearchKey}
@@ -512,9 +579,11 @@
               {/each}
             </select>
           </label>
-          <button data-testid="server-select" class="select-btn" class:active={selecting} aria-pressed={selecting} onclick={toggleSelectMode}>
-            {selecting ? 'Done' : 'Select'}
-          </button>
+          {#if collection === null || (colGrid !== null && (colGrid.state === 'grid' || colGrid.state === 'nomatch'))}
+            <button data-testid="server-select" class="select-btn" class:active={selecting} aria-pressed={selecting} onclick={toggleSelectMode}>
+              {selecting ? 'Done' : 'Select'}
+            </button>
+          {/if}
         </div>
       {/snippet}
     </FoldingHeader>
@@ -525,8 +594,17 @@
         {#if actionError === umuOfferFor}<UmuInstallOffer />{/if}
       {/if}
 
-      {#if gamesLoading && localRows.length === 0}
+      {#if colGrid && colGrid.state === 'loading'}
+        <!-- RommStorefront README: "Loading Family night…" over blank covers. -->
+        <StorePanel panel={{ kind: 'loading', tone: '', title: colLoading(colGrid.collection.name), body: '', actions: [], testId: 'romm-collection-loading' }} onAct={() => {}} />
+      {:else if colPanelView}
+        <StorePanel panel={{ ...colPanelView, kind: 'panel' }} onAct={colAct}>
+          {#snippet mark()}<RommMark size="lg" />{/snippet}
+        </StorePanel>
+      {:else if gamesLoading && localRows.length === 0}
         <!-- The list on screen belongs to the previous platform. -->
+      {:else if colGrid && visible.length === 0}
+        <p data-testid="server-empty" class="empty panel">{colNoMatch(colGrid.collection.name, search)}</p>
       {:else if visible.length === 0}
         <p data-testid="server-empty" class="empty panel">
           {search.trim() === '' ? 'This platform has no games' : `No games match “${search.trim()}”`}
@@ -554,14 +632,14 @@
                 index={i}
                 badgeId={game.id}
                 title={game.name}
-                platform={platformName}
+                platform={collection !== null ? labelFor(game) : platformName}
                 cover={coverPair(game.path_cover_small, game.path_cover_large)}
-                installed={item.installed !== null || isInstalled(game, platformName)}
+                installed={item.installed !== null || isInstalled(game, collection !== null ? labelFor(game) : platformName)}
                 updateLabel={updates.labelFor(game.id)}
                 {cloudPlatforms}
                 labels={uiSettings.cardLabels}
                 {rect}
-                showPlatform={false}
+                showPlatform={collection !== null}
                 focused={i === focusIndex && inputMode.directional}
                 {selecting}
                 selected={isPicked(selection, game.id)}
