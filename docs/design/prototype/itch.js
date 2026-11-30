@@ -346,8 +346,9 @@ stApplyProto = function (sid, v) { itOrigProto(sid, v); if (sid === 'itch') { IT
      show too, with **Buy on itch.io**. One switch for every collection, remembered.
    - Collections need an itch.io API key: with a browser sign-in the row has no nested
      collections and the overview says why, with **Use an API key**.
-   - Tools, assets, books, browser games and other-system pages are counted in the
-     "N not shown" chip, as in Available. ==== */
+   - Assets, books, soundtracks, browser games and other-system pages are counted in
+     the "N not shown" chip, as in Available; tools show (the itch.io library's hide
+     rules). ==== */
 /* Games that are only in collections: free ones you can install without owning them,
    and paid ones you don't own (`unowned`). `extra` keeps them out of Installed and
    Available until a free one is installed. */
@@ -367,7 +368,7 @@ stApplyProto = function (sid, v) { itOrigProto(sid, v); if (sid === 'itch') { IT
 /* Installed and Available hold the games you own (and free ones you installed). */
 stOf = function (sid) { return ST.games.filter(function (g) { return g.s === sid && (!g.extra || g.inst); }); };
 /* The collections, as itch.io lists them: the games in each, and what GRID hides
-   (`hidden`: tools, assets, books, browser games, other-system pages). */
+   (`hidden`: assets, books, soundtracks, browser games, other-system pages; tools show). */
 var IT_COLS = [
   { id: 'c1', t: 'Cozy picks', items: ['i1', 'i4', 'x1', 'x2', 'i3', 'x4'], hidden: 3 },
   { id: 'c2', t: 'Game jam gems', items: ['x5', 'x6', 'i5', 'x7'], hidden: 2 },
@@ -420,7 +421,7 @@ function itColFix() {
 }
 
 /* ---- the overview and a collection's games ---- */
-var IT_NOTSHOWN = 'Browser games (HTML5, Flash), games only for other systems, and tools, assets and books don’t show. GRID lists only games it can install.';
+var IT_NOTSHOWN = 'Browser games (HTML5, Flash), games only for other systems, and assets, books and soundtracks don’t show. GRID lists only games and tools it can install.';
 function itColProto(which) {
   var o = which === 'list' ? [['', 'normal'], ['loading', 'loading collections'], ['none', 'no collections'], ['browser', 'signed in with the browser'], ['fail', 'collections can’t load']]
     : [['', 'normal'], ['loading', 'loading this collection'], ['fail', 'this collection can’t load']];
@@ -470,7 +471,7 @@ function itRenderCols(cv) {
   if (one === 'loading') { g.innerHTML = '<p class="st-loading-line" style="grid-column:1/-1"><span class="st-spin"></span>Loading ' + esc(c.t) + '…</p>' + itSkel(6); return; }
   if (one === 'fail') { g.innerHTML = stState({ tone: 'err', icon: stMark(s, 'lg'), h: 'Couldn’t load ' + esc(c.t), p: 'GRID couldn’t reach itch.io. Check your connection and try again.', acts: '<button class="g-btn" data-it-colretry>Retry</button>' }); return; }
   if (!all.length) {
-    g.innerHTML = c.hidden ? stState({ icon: stMark(s, 'lg'), h: 'No games in ' + esc(c.t), p: 'It holds ' + stPlural(c.hidden, 'item') + ' that aren’t games GRID can install, like tools or assets.' })
+    g.innerHTML = c.hidden ? stState({ icon: stMark(s, 'lg'), h: 'No games in ' + esc(c.t), p: 'It holds ' + stPlural(c.hidden, 'item') + ' that aren’t games GRID can install, like assets or books.' })
       : stState({ icon: stMark(s, 'lg'), h: esc(c.t) + ' is empty', p: 'Add games to it on itch.io. They show here after a refresh.', acts: '<button class="g-btn secondary" data-it-colretry>Refresh</button>' });
     return;
   }

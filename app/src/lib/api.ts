@@ -88,6 +88,10 @@ export type UiSettings = {
    *  (`ui.rail_closed`): `drives`, a store, `romm`, or ids a newer GRID
    *  wrote. A group not listed is open. Missing in an older config. */
   rail_closed?: string[];
+  /** itch.io collections' "Show games you don't own", one switch for every
+   *  collection, desktop and TV mode (`ui.itch_show_unowned`, default off).
+   *  Missing in an older config. */
+  itch_show_unowned?: boolean;
 };
 /** Where GRID opens: `automatic` (Server › Discover when connected, else the
  *  Library), or forced to `discover` or `library`. */
@@ -2097,6 +2101,8 @@ export const api = {
   /** itch.io: one collection's downloadable games (`fresh`: from itch.io, not butler's cache). Rejects with an `ItchCollectionsError`. */
   itchCollectionGames: (collectionId: number, fresh: boolean) =>
     invoke<ItchCollectionGames>('itch_collection_games', { collectionId, fresh }),
+  /** itch.io: opens an itch.io page in the system browser (a collection game's `store_url`: Buy on itch.io; itch.io's collections page). The backend refuses any other address. */
+  itchOpenPage: (url: string) => invoke<void>('itch_open_page', { url }),
   /** TV mode's on-screen keyboard: types `text` into the login page. */
   storeLoginType: (text: string) => invoke<void>('store_login_type', { text }),
   storeSetInstallDir: (source: StoreSource, path: string) =>

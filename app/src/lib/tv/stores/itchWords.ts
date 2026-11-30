@@ -5,6 +5,7 @@
 // itch.io's shared rules (sign-in error kinds, build titles, the hidden
 // counts) are `gamestores/itch.ts`'s, imported; this module holds only where
 // the TV prototype words or lays things out its own way. Pure.
+import { ITCH_USE_KEY_ROW_SUB, ITCH_USE_KEY_SHORT } from '../../gamestores/itchCollections';
 import type { StoreGame, StoreInstallOptions, StoreStatus, StoreVersionOption } from '../../api';
 import {
   isItchNoSilent,
@@ -83,6 +84,8 @@ export function itchPageRows(st: StoreStatus, o: { error: ItchSignInError | null
   R.push({ kind: 'info', key: 'account', label: 'Account', value: st.username });
   const via = st.itch?.signed_in_with ?? '';
   if (via !== '') R.push({ kind: 'info', key: 'via', label: 'Signed in with', sub: ITCH_KEEPS_LOGIN, value: via === 'api_key' ? 'An API key' : 'itch.io in the browser' });
+  // Collections need an API key (TVItchStore README § Collections › Switching to an API key).
+  if (st.connection === 'connected' && via === 'browser') R.push({ kind: 'row', key: 'switchkey', label: ITCH_USE_KEY_SHORT, sub: ITCH_USE_KEY_ROW_SUB, act: 'key' });
   R.push({ kind: 'info', key: 'owned', label: 'Games you own', value: o.owned });
   const hidden = itchNotShownLine(st);
   const h = st.itch?.hidden;

@@ -11,10 +11,18 @@
   //
   // The key never sits in `$state`: the field is read once when Connect is
   // pressed, goes straight to the command, and is cleared after.
+  //
+  // Collections (ItchStore README § Collections › Switching to an API key):
+  // a browser sign-in's "Signed in with" row has **Use an API key**, and the
+  // Collections note's Use an API key opens the card with that form in place
+  // above the connected rows, with one more line and Cancel. Accepted, the
+  // card shows "Signed in with: An API key" and the card "itch.io now uses
+  // your API key" · Show collections (`ui.svelte.ts`).
   import { untrack } from 'svelte';
   import { api, type StoreStatus } from '../api';
   import Icon from '../Icon.svelte';
   import { pickFolder } from '../pickers';
+  import { ITCH_KEY_FOR_COLLECTIONS, ITCH_USE_KEY_SHORT, itchCanSwitchToKey } from '../gamestores/itchCollections';
   import StoreMark from '../gamestores/desktop/StoreMark.svelte';
   import { gameStores } from '../stores/gameStores.svelte';
   import { disconnectedNotice, refusedNotice } from '../gamestores/notices';
@@ -38,8 +46,10 @@
     type ItchKeyError,
   } from '../gamestores/itch';
   import {
+    clearItchKeyForm,
     clearStoreCardFlash,
     installTool,
+    setItchKeySwitching,
     itchCancelSignIn,
     itchSignInBrowser,
     itchSignInKey,
@@ -58,6 +68,8 @@
   let tool = $derived(toolLine(status));
   let lic = $derived(licenseLine(status));
   let via = $derived(itchSignedInWith(status));
+  /** Connected with the browser: the key form switches the sign-in to an API key (collections need one). */
+  let canSwitch = $derived(itchCanSwitchToKey(status));
   let hidden = $derived(itchNotShownLine(status));
   let now = $state(Math.floor(Date.now() / 1000));
   let owned = $derived(ownedLine(status, now));
@@ -90,6 +102,15 @@
     const now = status.connection;
     if (now !== lastConnection) untrack(closeKey);
     lastConnection = now;
+  });
+
+  // Collections › Use an API key: the form opens in place, focused.
+  $effect(() => {
+    if (!storeUi.itchKeyForm || !active) return;
+    untrack(() => {
+      clearItchKeyForm();
+      if (canSwitch) void openKey();
+    });
   });
 
   // Leaving the pane forgets a typed key.
@@ -135,10 +156,16 @@
     if (keyBusy || key === '') return;
     keyBusy = true;
     keyErr = null;
+    // Over a browser sign-in: the outcome's card is "itch.io now uses your API key".
+    const switching = canSwitch;
+    if (switching) setItchKeySwitching(true);
     const why = await itchSignInKey(key);
     keyBusy = false;
     if (why === null) closeKey();
-    else keyErr = itchKeyError(why.message, why.code);
+    else {
+      if (switching) setItchKeySwitching(false);
+      keyErr = itchKeyError(why.message, why.code);
+    }
   }
 
   async function changeFolder(): Promise<void> {
@@ -163,10 +190,10 @@
   }
 </script>
 
-{#snippet signInPart()}
-  {#if keyOpen}
+{#snippet keyForm(switching: boolean)}
     <div class="sub it-key" data-testid="itch-key-form">
       <h4>{ITCH_KEY.title}</h4>
+      {#if switching}<p class="help" data-testid="itch-key-collections">{ITCH_KEY_FOR_COLLECTIONS}</p>{/if}
       <p class="help">{ITCH_KEY.help}</p>
       <div class="keyrow">
         <input
@@ -200,9 +227,18 @@
         <button class="g-btn" data-testid="itch-key-connect" disabled={keyBusy || keyEmpty} onclick={() => void connectKey()}
           >{keyBusy ? ITCH_KEY.connecting : ITCH_KEY.connect}</button
         >
-        <button class="g-btn secondary" data-testid="itch-key-browser" disabled={keyBusy} onclick={() => void startBrowser()}>{ITCH_KEY.browser}</button>
+        {#if switching}
+          <button class="g-btn secondary" data-testid="itch-key-cancel" disabled={keyBusy} onclick={closeKey}>Cancel</button>
+        {:else}
+          <button class="g-btn secondary" data-testid="itch-key-browser" disabled={keyBusy} onclick={() => void startBrowser()}>{ITCH_KEY.browser}</button>
+        {/if}
       </div>
     </div>
+{/snippet}
+
+{#snippet signInPart()}
+  {#if keyOpen}
+    {@render keyForm(false)}
   {:else if waiting}
     {@const tl = itchWaitToolLine(status, toolWasMissing)}
     <div class="it-wait" role="status" data-testid="itch-waiting">
@@ -275,10 +311,20 @@
       {@const w = expiredWarning(status)}
       <p class="warnline" data-testid="store-expired-itch"><b>{w.bold}</b> {w.rest}</p>
       {@render signInPart()}
+    {:else if keyOpen}
+      {@render keyForm(true)}
     {/if}
     <dl class="g-kv">
       <div><dt>Account</dt><dd>{status.username}</dd></div>
-      {#if via}<div><dt>Signed in with</dt><dd data-testid="itch-signed-in-with">{via}</dd></div>{/if}
+      {#if via}
+        <div>
+          <dt>Signed in with</dt>
+          <dd>
+            <span data-testid="itch-signed-in-with">{via}</span>
+            {#if canSwitch && !keyOpen}<button class="small-btn switch-key" data-testid="itch-switch-key" onclick={() => void openKey()}>{ITCH_USE_KEY_SHORT}</button>{/if}
+          </dd>
+        </div>
+      {/if}
       <div>
         <dt>Games you own</dt>
         <dd data-testid="store-card-owned-itch">
@@ -571,6 +617,11 @@
     background: transparent;
     color: var(--text-h);
     cursor: pointer;
+  }
+
+  /* ItchStore prototype `.it-card .kv dd .small-btn`. */
+  .small-btn.switch-key {
+    margin-left: 8px;
   }
 
   .small-btn.primary {

@@ -43,6 +43,8 @@
     storeTag = null,
     showCloud = true,
     faded = false,
+    dim = false,
+    showDetails = true,
   }: {
     testId: string;
     /** The card's position in the view's whole list, as `data-index`: the
@@ -85,7 +87,7 @@
     onHoverEnd: () => void;
     /** Store covers (GameStores README): the job's "38%" / "QUEUED", UPDATE,
      *  SAVE CONFLICT, NOT SUPPORTED tags, after the card's own. */
-    extraTags?: { text: string; tone: 'queue' | 'update' | 'conflict' | 'unsupported' | 'local' }[];
+    extraTags?: { text: string; tone: 'queue' | 'update' | 'conflict' | 'unsupported' | 'local' | 'free' | 'notowned' }[];
     /** A running install's bar along the cover's bottom edge (0–100); `null` for none. */
     progress?: number | null;
     /** The bar's colour: `managed` is the disk graph's teal, for an install the store's client runs (Steam). */
@@ -100,6 +102,10 @@
     showCloud?: boolean;
     /** Faded art: a game GRID can't install. */
     faded?: boolean;
+    /** A little desaturated: an itch.io collection game you don't own (ItchStore prototype `.it-unowned-card`). */
+    dim?: boolean;
+    /** The hover bar's Details button (a game you don't own has no Details). */
+    showDetails?: boolean;
   } = $props();
 
   /** The cover this card's drawn width needs. */
@@ -147,6 +153,7 @@
   class:selecting
   class:selected={selecting && selected}
   class:faded
+  class:dim
   onclick={onClick}
   onmousedown={onMouseDown}
   onmouseenter={onHoverStart}
@@ -238,6 +245,7 @@
           <Icon name="cloud" size={15} />
         </button>
         {/if}
+        {#if showDetails}
         <button
           data-testid={`card-details-${badgeId}`}
           class="round"
@@ -248,6 +256,7 @@
         >
           <Icon name="more" size={15} />
         </button>
+        {/if}
       </div>
       {/if}
     </div>
@@ -596,6 +605,24 @@
   /* An install the store's own client runs (prototype `.st-cprog.steam`). */
   .cprog.managed b {
     background: var(--graph-disk);
+  }
+
+  /* ItchStore prototype `.g-tag.it-free`, `.g-tag.it-not`, `.it-unowned-card`. */
+  .tag.st-free {
+    background: var(--success);
+    color: #fff;
+    letter-spacing: 0.06em;
+  }
+
+  .tag.st-notowned {
+    background: rgba(12, 12, 18, 0.9);
+    color: #fff;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+    letter-spacing: 0.06em;
+  }
+
+  .dim .cover :global(img) {
+    filter: saturate(0.55);
   }
 
   .faded .cover :global(img) {

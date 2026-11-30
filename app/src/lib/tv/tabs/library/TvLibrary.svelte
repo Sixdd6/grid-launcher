@@ -36,8 +36,8 @@
   import TvGrid from '../../ui/TvGrid.svelte';
   import TvRail from '../../ui/TvRail.svelte';
   import TvRailRow from '../../ui/TvRailRow.svelte';
-  import { driveGamesCache, lib, selectLibRail, selectLibStore } from './library.svelte';
-  import { toggleRailGroup, uiSettings } from '../../../stores/uiSettings.svelte';
+  import { driveGamesCache, lib, selectLibCols, selectLibRail, selectLibStore } from './library.svelte';
+  import { setItchShowUnowned, toggleRailGroup, uiSettings } from '../../../stores/uiSettings.svelte';
   import { railClosedCount } from '../../../library/railFold';
   import type { DriveStoreGame, StoreGame } from '../../../api';
   import { isStoreRow } from '../../../gameKey';
@@ -67,6 +67,17 @@
   import { emulatorsPlatform, TV_SEARCH_TITLE as EMULATORS_SEARCH_TITLE } from '../../../romm/emulators';
   import { ensureEmulators, resetEmulators, rommEmulators } from '../../../romm/emulators.svelte';
   import { searchTitle } from './romm/platformHeader';
+  import {
+    colGameMatches,
+    ITCH_COLS_FOLD,
+    ITCH_UNOWNED_TV,
+    itchColControls,
+    itchColsFallback,
+    itchColsRail,
+    itchColView,
+  } from '../../../gamestores/itchCollections';
+  import { ensureItchCollections, itchCols } from '../../../stores/itchCollections.svelte';
+  import TvItchCollections from '../../stores/TvItchCollections.svelte';
 
   // "Now" once per rail recompute, as the desktop's Library reads it.
   let nowSeconds = $derived.by(() => {
@@ -79,6 +90,47 @@
   let selected = $derived(railEntry(rail, librarySelection.key));
   /** A store's Installed or Available on show (game stores), else null. */
   let storeView = $derived(tvStores.view);
+  /** itch.io's Collections or a collection on show (TVItchStore README § Collections), else null. */
+  let colsView = $derived(tvStores.cols);
+  /** Any store row is on show: a store's list or itch.io's collections. */
+  let storeAny = $derived(storeView !== null || colsView !== null);
+
+  // ---- itch.io › Collections: the row and its collections while itch.io is
+  // connected; they load once itch.io shows connected.
+  let itchStatus = $derived(gameStores.status('itch'));
+  $effect(() => {
+    void itchStatus?.connection;
+    void itchStatus?.itch?.signed_in_with;
+    untrack(() => ensureItchCollections());
+  });
+  let showUnowned = $derived(uiSettings.itchShowUnowned);
+  let colsRail = $derived(itchColsRail(itchStatus, itchCols.state, showUnowned, !uiSettings.railGroupClosed(ITCH_COLS_FOLD), tvStores.colsKey ?? ''));
+  /** The open collection's grid, for LT and Y (they work only where it lists games). */
+  let colGrid = $derived.by(() => {
+    const v = colsView;
+    if (v?.kind !== 'one') return null;
+    const c = itchCols.state.collections.find((x) => x.id === v.id);
+    return c ? itchColView(c, itchCols.games(c.id), showUnowned, (g) => colGameMatches(g, lib.query)) : null;
+  });
+  let colControls = $derived(itchColControls(colGrid));
+  // A collection that can't show falls back to Collections; itch.io gone, to its Installed.
+  $effect(() => {
+    const key = tvStores.colsKey;
+    if (key === null || !gameStores.loaded) return;
+    const to = itchColsFallback(key, itchStatus, itchCols.state);
+    if (to === key) return;
+    untrack(() => {
+      if (to === 'store:itch:installed') selectLibStore('itch', 'installed');
+      else selectLibCols(to);
+    });
+  });
+
+  /** LT in a collection: shows or hides games you don't own, with its card. */
+  function toggleUnowned() {
+    const on = !uiSettings.itchShowUnowned;
+    setItchShowUnowned(on);
+    pushToast(ITCH_UNOWNED_TV.card(on), 'success');
+  }
 
   // ---- RomM (TVRommStorefront README § Library › RomM group). The catalog
   // of the server GRID knows; its platforms while RomM is connected.
@@ -111,7 +163,7 @@
    */
   let rommKey = $derived.by((): RommRailKey | null => {
     const v = tvRomm.view;
-    if (v === null || storeView) return null;
+    if (v === null || storeAny) return null;
     const to = rommSelectionFallback(v, rommGroup);
     return to === 'all' ? null : (to as RommRailKey);
   });
@@ -124,7 +176,7 @@
   $effect(() => {
     const v = tvRomm.view;
     const to = rommKey;
-    if (v === null || storeView || v === to) return;
+    if (v === null || storeAny || v === to) return;
     if (to === null) selectLibRail('all');
     else selectRommView(to);
     void tick().then(() => {
@@ -145,7 +197,7 @@
   $effect(() => {
     const key = librarySelection.key;
     if (isRommRailKey(key)) {
-      if (tvRomm.view === null && !storeView) selectRommView(key);
+      if (tvRomm.view === null && !storeAny) selectRommView(key);
       return;
     }
     if (selected.key !== key) {
@@ -224,7 +276,7 @@
   // All games, Recent and Updates hold the installed store games too, with
   // the store's tag; a drive's grid holds its GOG games after its RomM ones.
   let storeExtra = $derived.by((): StoreGame[] => {
-    if (storeView || driveKey !== null) return [];
+    if (storeAny || driveKey !== null) return [];
     if (selected.key !== 'all' && selected.key !== 'recent' && selected.key !== 'updates') return [];
     return mixedStoreGames(gameStores.installedGames, installed.list, selected.key, nowSeconds).filter((g) => storeGameMatches(g, lib.query));
   });
@@ -287,7 +339,7 @@
   // (the bar counts and sizes it, Y acts on it).
   $effect(() => {
     // A store view and a RomM view keep their own picks.
-    if (select.on && !storeView && !rommKey) selKeep(selAllGames.map((g) => g.id));
+    if (select.on && !storeAny && !rommKey) selKeep(selAllGames.map((g) => g.id));
   });
 
   function pickedGames(ids: readonly string[]): TvGame[] {
@@ -344,7 +396,7 @@
 
   $effect(() => {
     // A store view registers its own (GOG › Installed), a RomM view its own.
-    if (storeView || rommKey) return;
+    if (storeAny || rommKey) return;
     return registerSelectGrid({
       games: () => selGames,
       all: () => selAllGames,
@@ -400,6 +452,8 @@
     // (tvstores.js `TABS.library.hints`); no sort. RomM: Installed Y, LT
     // and RT, a platform Y and RT.
     hints: () => {
+      // A collection that lists games: Y Search and LT (games you don't own); the overview, none.
+      if (colsView) return colControls ? [{ button: 'Y', label: 'Search' }, { button: 'LT', label: ITCH_UNOWNED_TV.hint(showUnowned) }] : [];
       if (tvStores.view) return backupInstalled() ? [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }] : [{ button: 'Y', label: 'Search' }];
       if (emulatorsView) return emulatorsReady ? [{ button: 'Y', label: 'Search' }] : [];
       if (rommKey !== null && rommKey !== 'romm:installed') return [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }];
@@ -410,26 +464,29 @@
       ];
     },
     get y() {
+      if (colsView) return colControls ? search : undefined;
       if (rommKey === 'romm:installed') return () => searchRomm(INSTALLED_SEARCH_TITLE);
       if (emulatorsView) return emulatorsReady ? () => searchRomm(EMULATORS_SEARCH_TITLE) : undefined;
       if (rommKey !== null) return () => searchRomm(searchTitle(rommRow?.label ?? ''));
       return search;
     },
     get lt() {
+      if (colsView) return colControls ? toggleUnowned : undefined;
       if (rommKey !== null) return rommKey === 'romm:installed' && !emulatorsView ? sortList : undefined;
       return tvStores.view ? undefined : sortList;
     },
     get rt() {
+      if (colsView) return undefined;
       if (rommKey !== null) return emulatorsView ? undefined : selToggle;
       return tvStores.view && !backupInstalled() ? undefined : selToggle;
     },
   });
 
   const tid = (testId: string) => testId.replace(/^library-rail-/, 'tv-lib-rail-');
-  const holds = (id: FolderId) => !storeView && !rommKey && uiSettings.railGroupClosed(id) && folderOf(selected.key) === id;
+  const holds = (id: FolderId) => !storeAny && !rommKey && uiSettings.railGroupClosed(id) && folderOf(selected.key) === id;
   let drivesOpen = $derived(!uiSettings.railGroupClosed('drives'));
   /** A desktop rail row is selected while no store or RomM view shows. */
-  const ownSel = (key: string) => !storeView && !rommKey && selected.key === key;
+  const ownSel = (key: string) => !storeAny && !rommKey && selected.key === key;
   const coverKey = (g: TvGame) => `${driveKey !== null ? 'dg' : 'lg'}${g.id}`;
   const emptyParts = (body: string) => body.split('(Y)');
 </script>
@@ -461,7 +518,7 @@
         {/each}
       {/if}
     </div>
-    <TvStoreRail onSelect={selectLibStore} romm={rommGroup ? rommRail : undefined} />
+    <TvStoreRail onSelect={selectLibStore} romm={rommGroup ? rommRail : undefined} cols={colsRail} onSelectCols={selectLibCols} />
   </TvRail>
   <div class="main">
     {#if rommKey === 'romm:installed'}
@@ -471,6 +528,10 @@
     {:else if rommKey !== null && rommRow}
       {#key rommKey}
         <TvRommPlatform {catalog} row={rommRow} />
+      {/key}
+    {:else if colsView}
+      {#key tvStores.colsKey}
+        <TvItchCollections view={colsView} query={lib.query} />
       {/key}
     {:else if storeView}
       {#key `${storeView.source}:${storeView.part}`}

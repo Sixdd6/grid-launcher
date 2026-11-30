@@ -11,6 +11,7 @@
   import { ITCH_BUILD_NOTE, itchBuildChoices, itchSetupNoteTv, isSetupBuild } from './itchWords';
   import { storeName, storeOfKey } from '../../gamestores/marks';
   import { sizeGb } from '../../gamestores/text';
+  import { anyStoreGame } from '../../stores/itchCollections.svelte';
   import { gameStores } from '../../stores/gameStores.svelte';
   import { openFolderBrowser } from '../gameActions';
   import { popPage } from '../nav.svelte';
@@ -22,7 +23,8 @@
 
   let { gameKey }: { gameKey: string } = $props();
 
-  let game = $derived(gameStores.game(gameKey));
+  // A free itch.io collection game installs before the owned library has it.
+  let game = $derived(anyStoreGame(gameKey));
   let opts = $state<StoreInstallOptions | null>(null);
   let choice = $state<InstallChoice | null>(null);
   let error = $state<string | null>(null);

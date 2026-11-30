@@ -15,7 +15,7 @@ import { setRailGroupClosed } from '../../../stores/uiSettings.svelte';
 import { rememberFocus, showTab } from '../../nav.svelte';
 import type { StoreSource } from '../../../api';
 import type { StorePart } from '../../../gamestores/rail';
-import { clearStoreView, selectStoreView, tvStores } from '../../stores/storeState.svelte';
+import { clearStoreView, selectColsView, selectStoreView, tvStores } from '../../stores/storeState.svelte';
 import { clearRommView, tvRomm } from '../../romm/tvRomm.svelte';
 
 export const lib = $state<{ query: string; sort: LibrarySort; driveSort: DriveSort }>({
@@ -29,7 +29,7 @@ export const lib = $state<{ query: string; sort: LibrarySort; driveSort: DriveSo
 export function selectLibRail(key: RailKey): void {
   // Leaving a store view (game stores) or a RomM view for one of the
   // desktop's rows.
-  if (tvStores.view !== null || tvRomm.view !== null) {
+  if (tvStores.view !== null || tvStores.colsKey !== null || tvRomm.view !== null) {
     selEnd();
     clearStoreView();
     clearRommView();
@@ -72,5 +72,16 @@ export function selectLibStore(source: StoreSource, part: StorePart): void {
   selEnd();
   clearRommView();
   selectStoreView(source, part);
+  lib.query = '';
+}
+
+/** Moving onto itch.io's Collections or a collection (TVItchStore README §
+ *  Collections): it shows at once; a new row clears the search and leaves
+ *  select mode. */
+export function selectLibCols(key: string): void {
+  if (tvStores.colsKey === key) return;
+  selEnd();
+  clearRommView();
+  selectColsView(key);
   lib.query = '';
 }

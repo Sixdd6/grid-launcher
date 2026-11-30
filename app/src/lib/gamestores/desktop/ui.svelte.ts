@@ -57,6 +57,8 @@ import {
   type StoreCard,
 } from '../notices';
 import { storeRailKey } from '../rail';
+import { ITCH_COLS_FOLD, ITCH_COLS_KEY, ITCH_KEY_SWITCHED, itchBuyCard } from '../itchCollections';
+import { setRailGroupClosed } from '../../stores/uiSettings.svelte';
 import type { StoreTab } from '../details';
 
 export type DetailsOpen = {
@@ -77,9 +79,11 @@ type UiState = {
   syncing: string[];
   /** The Settings › Game stores card to scroll to and outline for a moment (itch.io's every other way in). */
   flash: StoreSource | null;
+  /** The itch.io card opens its API key form in place (Collections › Use an API key). */
+  itchKeyForm: boolean;
 };
 
-const ui = $state<UiState>({ details: null, install: null, conflict: null, settings: null, installer: false, backup: null, syncing: [], flash: null });
+const ui = $state<UiState>({ details: null, install: null, conflict: null, settings: null, installer: false, backup: null, syncing: [], flash: null, itchKeyForm: false });
 
 export const storeUi = {
   get details() {
@@ -105,6 +109,9 @@ export const storeUi = {
   },
   get flash() {
     return ui.flash;
+  },
+  get itchKeyForm() {
+    return ui.itchKeyForm;
   },
 };
 
@@ -376,6 +383,59 @@ export function clearStoreCardFlash(): void {
   ui.flash = null;
 }
 
+// ── itch.io: collections (ItchStore README § Collections) ──────────────
+
+/**
+ * Use an API key (the Collections note): Settings › Game stores with the
+ * itch.io card outlined and its key form open in place (designer decision 21).
+ */
+export function openItchKeyForm(): void {
+  ui.itchKeyForm = true;
+  focusStoreCard('itch');
+}
+
+/** The itch.io card opened its key form. */
+export function clearItchKeyForm(): void {
+  ui.itchKeyForm = false;
+}
+
+/** Library › itch.io › Collections (the "itch.io now uses your API key" card's Show collections). */
+export function showItchCollections(): void {
+  setRailGroupClosed(ITCH_COLS_FOLD, false);
+  jumpToRail(ITCH_COLS_KEY);
+  navigation.go('library');
+}
+
+/** Opens an itch.io page in the browser (Buy on itch.io, Open itch.io); a refusal is a card. */
+export async function openItchPage(url: string): Promise<void> {
+  try {
+    await api.itchOpenPage(url);
+  } catch (err) {
+    showCard(refusedNotice('Couldn’t open itch.io', errText(err)), 'itch');
+  }
+}
+
+/** Buy on itch.io: the game's page in the browser, with its card. */
+export function buyOnItch(title: string, url: string): void {
+  showCard({ text: itchBuyCard(title, 'desktop').text, error: false, action: null }, 'itch');
+  void openItchPage(url);
+}
+
+/**
+ * An API key is replacing a browser sign-in: its `store-login` shows "itch.io
+ * now uses your API key" · Show collections instead of "Connected to itch.io
+ * as …". Set before the key goes out (the event may come before or after the
+ * command answers); cleared when the outcome is known.
+ */
+let itchKeySwitching = false;
+export function setItchKeySwitching(on: boolean): void {
+  itchKeySwitching = on;
+}
+
+function itchKeySwitchedCard(): void {
+  pushToast(ITCH_KEY_SWITCHED, 'success', TOAST_DURATION_MS, { desktopAction: { label: 'Show collections', run: showItchCollections } });
+}
+
 // ── itch.io: the browser sign-in and the API key (the itch.io card) ─────
 
 /**
@@ -517,7 +577,10 @@ export function initStoreCards(): () => void {
   if (wired) return wired;
   const offNotice = onStoreNotice((n: StoreNotice) => showCard(noticeCard(n), n.source));
   const offLogin = onStoreLogin((e, wasExpired) => {
-    if (e.outcome === 'connected') showCard(connectedNotice(e.source, e.username, wasExpired), e.source);
+    if (e.outcome === 'connected' && e.source === 'itch' && e.via === 'api_key' && itchKeySwitching) {
+      itchKeySwitching = false;
+      itchKeySwitchedCard();
+    } else if (e.outcome === 'connected') showCard(connectedNotice(e.source, e.username, wasExpired), e.source);
     else if (e.outcome === 'failed' && e.source === 'itch') {
       // The browser step's errors have their own cards; a pasted key's are on the form.
       if (e.via === 'api_key') return;

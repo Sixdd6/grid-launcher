@@ -21,6 +21,8 @@
   import { sizeGb } from '../../gamestores/text';
   import { downloads } from '../../stores/downloads.svelte';
   import { drives } from '../../stores/drives.svelte';
+  import { anyStoreGame, itchCols } from '../../stores/itchCollections.svelte';
+  import { freeToInstall, ITCH_FREE_LINE } from '../../gamestores/itchCollections';
   import { gameStores, refreshLibrary } from '../../stores/gameStores.svelte';
   import { installed } from '../../stores/installed.svelte';
   import { tvf } from '../focus/actions';
@@ -95,7 +97,9 @@
       .catch(() => {});
   });
 
-  let game = $derived<StoreGame | null>(gameStores.game(gameKey) ?? (driveGame ? storeGameFromDrive(driveGame) : null));
+  // A free itch.io collection game the owned library doesn't have yet (TVItchStore README § Collections).
+  let game = $derived<StoreGame | null>(anyStoreGame(gameKey) ?? (driveGame ? storeGameFromDrive(driveGame) : null));
+  let colEntry = $derived(game ? itchCols.entry(game.key) : null);
   let status = $derived(game ? gameStores.status(game.source) : null);
   let job = $derived(liveJobFor(downloads.entries, gameKey));
   let row = $derived(game ? storeRowOf(installed.list, game) : null);
@@ -189,7 +193,10 @@
   let buttons = $derived(game ? tvStoreButtons({ game, status, job, fromDrive }) : []);
   let lines = $derived(
     game
-      ? tvLeftLines({
+      ? [
+        // "Free on itch.io · installs without buying it": a free collection game you don't own.
+        ...(freeToInstall(colEntry, game) ? [{ key: 'itch-free', segs: [{ text: ITCH_FREE_LINE }] }] : []),
+        ...tvLeftLines({
           game,
           nowSeconds,
           lastPlayedAt: row?.last_played_at ?? 0,
@@ -197,7 +204,8 @@
           drive: fromDrive && drive && driveGame ? { name: drive.name, game: driveGame } : null,
           onDrives,
           itchBuilds: itchOpts ? itchBuildsInfo(itchOpts) : null,
-        })
+        }),
+      ]
       : [],
   );
 

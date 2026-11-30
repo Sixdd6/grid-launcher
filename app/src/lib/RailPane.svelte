@@ -30,6 +30,15 @@
     indent?: boolean;
     /** The count is a spinner (`loading`) or a `!` (`attention`) instead of a number. */
     countKind?: 'number' | 'loading' | 'attention';
+    /** A row that folds rows nested under it (itch.io's Collections,
+     *  ItchStore README § Collections): its own chevron at its left, which
+     *  calls `onFold`; the row's name still selects it. `'none'`: the
+     *  chevron's place stays empty (nothing to fold right now). */
+    fold?: { open: boolean; label: string } | 'none';
+    /** A row nested one step further in (a collection under Collections). */
+    nested?: boolean;
+    /** A folded row holding the selected row: the selected fill, and this tooltip. */
+    holds?: string | null;
   };
 
   /** A folding group of the Library rail (RommStorefront README § Library
@@ -70,6 +79,7 @@
     ariaLabel,
     onSelect,
     onToggle = undefined,
+    onFold = undefined,
   }: {
     entries: RailPaneItem<K>[];
     testId: string;
@@ -77,6 +87,8 @@
     onSelect: (key: K) => void;
     /** A group heading clicked, or Enter / Space on it. */
     onToggle?: (group: string) => void;
+    /** A folding row's chevron clicked. */
+    onFold?: (key: K) => void;
   } = $props();
 
   const isGroup = (item: RailPaneItem<K>): item is RailPaneGroup<K> => 'rows' in item;
@@ -94,6 +106,16 @@
   {/if}
 {/snippet}
 
+{#snippet count(entry: RailPaneEntry)}
+  {#if entry.countKind === 'loading'}
+    <span data-testid={entry.countTestId} class="rail-count" aria-label="Loading"><span class="rail-spin"></span></span>
+  {:else if entry.countKind === 'attention'}
+    <span data-testid={entry.countTestId} class="rail-count warn" aria-label="Needs attention">!</span>
+  {:else if entry.count !== undefined}
+    <span data-testid={entry.countTestId} class="rail-count">{entry.count}</span>
+  {/if}
+{/snippet}
+
 {#snippet row(entry: RailPaneEntry<K>)}
     {#if entry.heading}
       <span class="rail-heading" class:store-head={entry.headingMark !== undefined}>
@@ -104,11 +126,45 @@
         {#if entry.headingFlag}{@render flagOf({ ...entry.headingFlag, testId: `${entry.testId}-flag` })}{/if}
       </span>
     {/if}
+    {#if entry.fold !== undefined}
+      <!-- ItchStore prototype `.it-colrow`: the chevron folds, the name selects. -->
+      <div
+        class="rail-item fold-row"
+        class:active={entry.selected}
+        class:holds={!!entry.holds}
+        data-rail={entry.dataRail}
+        title={entry.holds ?? entry.title}
+      >
+        {#if entry.fold === 'none'}
+          <span class="fold-chev" aria-hidden="true"></span>
+        {:else}
+          <button
+            type="button"
+            class="fold-chev"
+            data-testid={`${entry.testId}-fold`}
+            aria-expanded={entry.fold.open}
+            aria-label={entry.fold.label}
+            onclick={() => onFold?.(entry.key)}><span class="fold-turn"><Icon name="chevronRight" size={12} /></span></button
+          >
+        {/if}
+        <button
+          type="button"
+          class="fold-btn"
+          data-testid={entry.testId}
+          aria-current={entry.selected ? 'page' : undefined}
+          onclick={() => onSelect(entry.key)}
+        >
+          <span class="rail-label">{entry.label}</span>
+          {@render count(entry)}
+        </button>
+      </div>
+    {:else}
     <button
       data-testid={entry.testId}
       data-rail={entry.dataRail}
       class="rail-item"
       class:indent={entry.indent}
+      class:nested={entry.nested}
       class:has-icon={entry.icon !== undefined}
       class:active={entry.selected}
       aria-current={entry.selected ? 'page' : undefined}
@@ -119,14 +175,9 @@
         <span class="rail-icon" aria-hidden="true"><Icon name={entry.icon} size={14} /></span>
       {/if}
       <span class="rail-label">{entry.label}</span>
-      {#if entry.countKind === 'loading'}
-        <span data-testid={entry.countTestId} class="rail-count" aria-label="Loading"><span class="rail-spin"></span></span>
-      {:else if entry.countKind === 'attention'}
-        <span data-testid={entry.countTestId} class="rail-count warn" aria-label="Needs attention">!</span>
-      {:else if entry.count !== undefined}
-        <span data-testid={entry.countTestId} class="rail-count">{entry.count}</span>
-      {/if}
+      {@render count(entry)}
     </button>
+    {/if}
     {#if entry.divider}
       <hr class="rail-divider" />
     {/if}
@@ -495,6 +546,76 @@
     font-weight: 700;
   }
 
+  /* ItchStore prototype `.it-colrow`, `.it-colchev`, `.it-colbtn`,
+     `.it-colsub`: a row whose own chevron folds the rows nested under it.
+     The chevron sits where the other rows' padding is, so the names line up. */
+  .rail-item.fold-row,
+  .group-rows .rail-item.fold-row {
+    padding: 0 0 0 6px;
+    gap: 0;
+  }
+
+  .fold-chev {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  button.fold-chev:hover {
+    background: var(--field);
+    color: var(--text-h);
+  }
+
+  button.fold-chev:focus-visible,
+  .fold-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  .fold-turn {
+    display: inline-grid;
+    transition: transform 150ms ease;
+  }
+
+  button.fold-chev[aria-expanded='true'] .fold-turn {
+    transform: rotate(90deg);
+  }
+
+  .fold-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 7px 8px 7px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .group-rows .rail-item.nested {
+    padding-left: 42px;
+    font-size: 12.5px;
+  }
+
+  .rail-item.fold-row.holds {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--primary);
+    color: var(--text-h);
+  }
+
   .rail-spin {
     display: inline-block;
     width: 10px;
@@ -514,7 +635,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .group-chev {
+    .group-chev,
+    .fold-turn {
       transition: none;
     }
 
