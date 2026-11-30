@@ -95,6 +95,35 @@ export function visibleLibrary(lib: StoreLibrary): StoreLibrary {
   };
 }
 
+type Memo<T> = { installed: unknown; available: unknown; hidden: unknown; value: T };
+
+/**
+ * `make(lib)`, remembered per library while its games and hidden keys stay
+ * the same arrays (a library is replaced, never changed in place): reading it
+ * again gives the same value, so what derives from it doesn't redraw, and the
+ * work runs once per library rather than once per read.
+ */
+export function memoPerLibrary<T>(make: (lib: StoreLibrary) => T): (lib: StoreLibrary) => T {
+  const memo = new WeakMap<object, Memo<T>>();
+  return (lib) => {
+    const { installed, available, hidden_keys: hidden } = lib;
+    const hit = memo.get(lib);
+    if (hit && hit.installed === installed && hit.available === available && hit.hidden === hidden) return hit.value;
+    const value = make(lib);
+    memo.set(lib, { installed, available, hidden, value });
+    return value;
+  };
+}
+
+const visibleOf = memoPerLibrary(visibleLibrary);
+const hiddenSetOf = memoPerLibrary((lib) => new Set(lib.hidden_keys ?? []));
+/** Every game of a library by key, installed first. */
+const gamesByKeyOf = memoPerLibrary((lib) => {
+  const out = new Map<string, StoreGame>();
+  for (const g of [...lib.installed, ...lib.available]) if (!out.has(g.key)) out.set(g.key, g);
+  return out;
+});
+
 /** The games of a library that are hidden in the store, installed first. */
 export function hiddenGamesOf(lib: StoreLibrary | null | undefined): StoreGame[] {
   if (!lib) return [];
@@ -134,7 +163,7 @@ export const gameStores = {
   /** The store's library without its hidden games (`hidden_keys` keeps their keys). */
   library(source: StoreSource): StoreLibrary | null {
     const lib = state.libraries[source];
-    return lib ? visibleLibrary(lib) : null;
+    return lib ? visibleOf(lib) : null;
   },
   installed(source: StoreSource): StoreGame[] {
     return this.library(source)?.installed ?? [];
@@ -144,7 +173,12 @@ export const gameStores = {
   },
   /** Any game by key, hidden ones too (Details, launch, a collection's games). */
   game(key: string): StoreGame | null {
-    return findStoreGame(state.libraries, key);
+    // `findStoreGame`, by each library's key map (a collection asks for every game it holds).
+    for (const lib of Object.values(state.libraries)) {
+      const hit = lib ? gamesByKeyOf(lib).get(key) : undefined;
+      if (hit) return hit;
+    }
+    return null;
   },
   /** The keys of the games hidden in the store (Steam, GOG; none for the others). */
   hiddenKeys(source: StoreSource): string[] {
@@ -152,7 +186,7 @@ export const gameStores = {
   },
   /** Whether the game with `key` is hidden in its store. */
   isHidden(key: string): boolean {
-    return Object.values(state.libraries).some((lib) => (lib?.hidden_keys ?? []).includes(key));
+    return Object.values(state.libraries).some((lib) => lib !== undefined && hiddenSetOf(lib).has(key));
   },
   /** The store's hidden games, installed first (the Hidden games collection shows them). */
   hiddenGames(source: StoreSource): StoreGame[] {

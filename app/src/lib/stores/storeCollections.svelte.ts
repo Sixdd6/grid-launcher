@@ -2,10 +2,12 @@
 // README § Collections: Steam and GOG): one read per store answers every
 // collection and the hidden games. Desktop and TV mode read it;
 // `followStoreCollections` starts a store's the first time a Library shows
-// its Collections row. It reloads quietly (the last answer stays on screen)
-// on every settled burst of store activity (`stores-changed`: Steam's files
-// changed, GOG's owned list refreshed with its tags), and loudly on Refresh,
-// Retry and Check again.
+// its Collections row, once the Library's first grid has drawn (`deferLoad`;
+// at once when a Collections view is on screen). It reloads quietly (the last
+// answer stays on screen; the same answer changes nothing) once per settled
+// burst of store activity (`stores-changed`: Steam's files changed, GOG's
+// owned list refreshed with its tags), and loudly on Refresh, Retry and
+// Check again.
 import { api } from '../api';
 import {
   colsShown,
@@ -15,6 +17,7 @@ import {
   type ColsSource,
   type StoreColsState,
 } from '../gamestores/storeCollections';
+import { deferLoad, hiddenReloadNeeded, sameAnswer, type DeferredLoad } from './collectionsLoad';
 import { gameStores, onStoresActivity, refreshLibrary } from './gameStores.svelte';
 
 const states = $state<Record<ColsSource, StoreColsState>>({ steam: emptyStoreCols(), gog: emptyStoreCols() });
@@ -24,6 +27,13 @@ const gens: Record<ColsSource, number> = { steam: 0, gog: 0 };
 /** GOG's Refresh waits for the owned list (and its tags) to reload before reading again. */
 const waitingOwned: Record<ColsSource, { seenLoading: boolean; before: number; timer: ReturnType<typeof setTimeout> } | null> = { steam: null, gog: null };
 let started = false;
+/** Each store's first read, waiting for the Library's first grid to draw. */
+const deferred: Record<ColsSource, DeferredLoad | null> = { steam: null, gog: null };
+/** The hidden list that last made the library reload (once per disagreement; `null`: they agree). */
+const hiddenAsked: Record<ColsSource, string | null> = { steam: null, gog: null };
+/** A quiet read runs; `again`: activity came meanwhile, so one more follows it. */
+const quietRunning: Record<ColsSource, boolean> = { steam: false, gog: false };
+const quietAgain: Record<ColsSource, boolean> = { steam: false, gog: false };
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -36,6 +46,8 @@ export const storeCols = {
 /** Reads a store's collections. `quiet`: what is on screen stays while it reads, and a failure keeps it. */
 export async function loadStoreCollections(source: ColsSource, opts: { quiet?: boolean } = {}): Promise<void> {
   const gen = ++gens[source];
+  deferred[source]?.cancel();
+  deferred[source] = null;
   const st = states[source];
   if (!colsShown(gameStores.status(source))) {
     // Nothing to read while the store can't list games; the row is gone.
@@ -51,13 +63,20 @@ export async function loadStoreCollections(source: ColsSource, opts: { quiet?: b
   try {
     const answer = await api.storeCollections(source);
     if (gen !== gens[source]) return;
-    states[source] = storeColsFromAnswer(answer, now());
+    const next = storeColsFromAnswer(answer, now());
+    const cur = states[source];
+    // The same answer again: only "updated" moves (nothing else redraws).
+    if (cur.phase === 'ok' && next.phase === 'ok' && sameAnswer(cur.collections, next.collections) && sameAnswer(cur.hiddenKeys, next.hiddenKeys)) {
+      cur.refreshedAt = next.refreshedAt;
+    } else states[source] = next;
     // Hidden in the store since the library last loaded (Steam's file has no
     // event; GOG's tags came with a refresh): the library follows, so every
-    // list leaves the game out at once.
-    const known = gameStores.hiddenKeys(source);
-    if (answer.state === 'ok' && (answer.hidden_keys.length !== known.length || answer.hidden_keys.some((k) => !known.includes(k)))) {
-      void refreshLibrary(source);
+    // list leaves the game out at once. Once per disagreement: a library that
+    // still disagrees after it reloaded doesn't reload again.
+    if (answer.state === 'ok') {
+      const check = hiddenReloadNeeded(answer.hidden_keys, gameStores.hiddenKeys(source), hiddenAsked[source]);
+      hiddenAsked[source] = check.next;
+      if (check.reload) void refreshLibrary(source);
     }
   } catch (err) {
     if (gen !== gens[source]) return;
@@ -105,11 +124,30 @@ function finishWait(source: ColsSource): void {
   void loadStoreCollections(source);
 }
 
+/** One quiet read at a time; activity during one asks for one more after it. */
+function quietRead(source: ColsSource): void {
+  if (quietRunning[source]) {
+    quietAgain[source] = true;
+    return;
+  }
+  quietRunning[source] = true;
+  void loadStoreCollections(source, { quiet: states[source].phase === 'ok' }).finally(() => {
+    quietRunning[source] = false;
+    if (quietAgain[source]) {
+      quietAgain[source] = false;
+      quietRead(source);
+    }
+  });
+}
+
 /** Store activity: a waiting Refresh reads once the owned list is back; else a quiet reload. */
 function onActivity(source: ColsSource): void {
   const status = gameStores.status(source);
   if (!colsShown(status)) {
     gens[source]++;
+    deferred[source]?.cancel();
+    deferred[source] = null;
+    hiddenAsked[source] = null;
     const pending = waitingOwned[source];
     if (pending) {
       clearTimeout(pending.timer);
@@ -128,8 +166,9 @@ function onActivity(source: ColsSource): void {
     if (w.seenLoading || (status?.refreshed_at ?? 0) > w.before || status?.owned === 'error') finishWait(source);
     return;
   }
-  const phase = states[source].phase;
-  void loadStoreCollections(source, { quiet: phase === 'ok' });
+  // Not read yet: the first read is still to come, and reads the store as it is then.
+  if (deferred[source]?.pending || states[source].phase === 'idle') return;
+  quietRead(source);
 }
 
 /**
@@ -148,11 +187,49 @@ export function followStoreCollections(source: ColsSource): void {
   const shown = colsShown(gameStores.status(source));
   const phase = states[source].phase;
   if (!shown) {
+    deferred[source]?.cancel();
+    deferred[source] = null;
+    hiddenAsked[source] = null;
     if (phase !== 'idle') {
       gens[source]++;
       states[source] = emptyStoreCols();
     }
     return;
   }
-  if (phase === 'idle') void loadStoreCollections(source);
+  if (phase === 'idle' && !deferred[source]?.pending) {
+    // The loading state shows meanwhile, as it would while the read runs.
+    states[source].phase = 'loading';
+    deferred[source] = deferLoad(() => {
+      deferred[source] = null;
+      void loadStoreCollections(source);
+    });
+    if (onScreen[source]) deferred[source]?.flush();
+  }
+}
+
+/** The stores whose Collections (or one of them) are on screen. */
+const onScreen: Record<ColsSource, boolean> = { steam: false, gog: false };
+
+/** A store's Collections view is on screen (or not): a first read still waiting runs now. */
+export function setStoreColsView(source: ColsSource, shown: boolean): void {
+  onScreen[source] = shown;
+  if (shown) deferred[source]?.flush();
+}
+
+/** Tests only. */
+export function resetStoreColsForTest(): void {
+  for (const source of ['steam', 'gog'] as const) {
+    gens[source]++;
+    deferred[source]?.cancel();
+    deferred[source] = null;
+    hiddenAsked[source] = null;
+    quietRunning[source] = false;
+    quietAgain[source] = false;
+    onScreen[source] = false;
+    const w = waitingOwned[source];
+    if (w) clearTimeout(w.timer);
+    waitingOwned[source] = null;
+    states[source] = emptyStoreCols();
+  }
+  started = false;
 }
