@@ -23,6 +23,7 @@
   import { drives } from '../../stores/drives.svelte';
   import { anyStoreGame, itchCols } from '../../stores/itchCollections.svelte';
   import { freeToInstall, ITCH_FREE_LINE } from '../../gamestores/itchCollections';
+  import { isColsSource } from '../../gamestores/storeCollections';
   import { gameStores, refreshLibrary } from '../../stores/gameStores.svelte';
   import { installed } from '../../stores/installed.svelte';
   import { tvf } from '../focus/actions';
@@ -195,6 +196,10 @@
     game
       ? [
         // "Free on itch.io · installs without buying it": a free collection game you don't own.
+        // "Hidden in Steam · shows only in Collections › Hidden games": a game hidden in the store.
+        ...(isColsSource(game.source) && gameStores.isHidden(game.key)
+          ? [{ key: 'hidden', segs: [{ text: `Hidden ${game.source === 'steam' ? 'in Steam' : 'on GOG.com'} · shows only in ` }, { text: 'Collections › Hidden games', b: true }] }]
+          : []),
         ...(freeToInstall(colEntry, game) ? [{ key: 'itch-free', segs: [{ text: ITCH_FREE_LINE }] }] : []),
         ...tvLeftLines({
           game,

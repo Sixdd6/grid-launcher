@@ -10,6 +10,9 @@
   import { itchHiddenChip } from '../itch';
   import { storeChips, storeCountLine, storeHeaderActions, storeViewTitle } from '../view';
   import { openInstaller, refreshStore, signIn } from './ui.svelte';
+  import { gameStores } from '../../stores/gameStores.svelte';
+  import { hiddenChip as storeHiddenChip, isColsSource } from '../storeCollections';
+  import Icon from '../../Icon.svelte';
 
   let {
     status,
@@ -18,6 +21,7 @@
     installedCount,
     now,
     onBackupAll,
+    onHidden = () => {},
   }: {
     status: StoreStatus;
     part: StorePart;
@@ -26,12 +30,16 @@
     installedCount: number;
     now: number;
     onBackupAll: () => void;
+    /** The "1 hidden" chip opens the store's Hidden games (Steam, GOG). */
+    onHidden?: () => void;
   } = $props();
 
   let title = $derived(storeViewTitle(status.source, part));
   let chips = $derived(storeChips(status));
   let actions = $derived(storeHeaderActions(status, part, installedCount));
   /** itch.io's Available: how many entries it lists that GRID hides ("4 not shown"). */
+  /** Steam's and GOG's Installed and Available: how many of this list's games are hidden in the store. */
+  let hidChip = $derived(isColsSource(status.source) ? storeHiddenChip(status.source, part, gameStores.hiddenGames(status.source)) : null);
   let hiddenChip = $derived(status.source === 'itch' && part === 'available' && availBlock(status) === '' ? itchHiddenChip(status) : null);
 
   function chipAct(act: 'settings' | 'sign_in' | null) {
@@ -49,6 +57,11 @@
         <button class="chip link" class:warn={c.warn} data-testid={c.testId} onclick={() => chipAct(c.act)}>{c.text}</button>
       {:else}
         <span class="chip" data-testid={c.testId}>{c.text}</span>
+      {/if}
+      {#if i === 0 && hidChip}
+        <button class="chip link hid" data-testid="store-chip-hidden-games" title={hidChip.title} onclick={onHidden}
+          ><Icon name="eyeOff" size={12} />{hidChip.text}</button
+        >
       {/if}
       {#if i === 0 && hiddenChip}
         <button class="chip link" data-testid="store-chip-hidden" title={hiddenChip.title} onclick={() => navigation.goSettings('stores')}>{hiddenChip.text}</button>
@@ -115,6 +128,11 @@
 
   .chip.link {
     cursor: pointer;
+  }
+
+  /* GameStores prototype `.sc-hidchip`: quiet, the eye-off before the count. */
+  .chip.hid {
+    gap: 4px;
   }
 
   .chip.link:hover {

@@ -22,21 +22,29 @@
   import { storeFoldKey, storeRowKey, tvStores } from './storeState.svelte';
   import { toggleRailGroup, uiSettings } from '../../stores/uiSettings.svelte';
   import { railClosedCount } from '../../library/railFold';
-  import type { ItchColsRail } from '../../gamestores/itchCollections';
-  import TvItchColsRail from './TvItchColsRail.svelte';
+  import { ITCH_COLS_FOLD, type ItchColsRail } from '../../gamestores/itchCollections';
+  import { isColsSource, parseStoreColKey, storeColsFold, type StoreColsRail } from '../../gamestores/storeCollections';
+  import TvColsRail from './TvColsRail.svelte';
 
   let {
     onSelect,
     romm = undefined,
     cols = null,
     onSelectCols = () => {},
+    storeCols = new Map(),
   }: {
     onSelect: (source: StoreSource, part: StorePart) => void;
     romm?: Snippet;
     /** itch.io's Collections row and its collections (TVItchStore README § Collections), while itch.io is connected. */
     cols?: ItchColsRail | null;
     onSelectCols?: (key: string) => void;
+    /** Steam's and GOG's Collections rows (TVStores README § Collections: Steam and GOG), by store, while each can list games. */
+    storeCols?: Map<string, StoreColsRail>;
   } = $props();
+
+  /** A Steam or GOG collection on show sits in that store's folder. */
+  const colsHere = (source: StoreSource) =>
+    source === 'itch' ? tvStores.cols !== null : parseStoreColKey(tvStores.colsKey)?.source === source;
 
   let entries = $derived(storefrontGroups(storeRailGroups(gameStores.statuses, (s) => gameStores.library(s)), !!romm));
 
@@ -61,7 +69,7 @@
   <TvRailRow
     k={storeFoldKey(g.source)}
     fold={open}
-    holdsSel={!open && (tvStores.view?.source === g.source || (g.source === 'itch' && tvStores.colsKey !== null))}
+    holdsSel={!open && (tvStores.view?.source === g.source || colsHere(g.source))}
     closedCount={railClosedCount(g.source, inst.kind === 'number' ? inst.n : null)}
     testId={`tv-lib-fold-store-${g.source}`}
     onToggle={() => toggleRailGroup(g.source)}
@@ -80,7 +88,10 @@
         onSelect={() => onSelect(g.source, r.part)}>{r.label}</TvRailRow
       >
     {/each}
-    {#if g.source === 'itch' && cols}<TvItchColsRail rail={cols} onSelect={onSelectCols} />{/if}
+    {#if g.source === 'itch' && cols}<TvColsRail rail={cols} fold={ITCH_COLS_FOLD} onSelect={onSelectCols} />{/if}
+    {#if isColsSource(g.source) && storeCols.get(g.source)}
+      <TvColsRail rail={storeCols.get(g.source)!} fold={storeColsFold(g.source)} onSelect={onSelectCols} />
+    {/if}
   {/if}
   </div>
   {/if}

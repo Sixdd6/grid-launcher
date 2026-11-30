@@ -39,10 +39,12 @@
     nested?: boolean;
     /** A folded row holding the selected row: the selected fill, and this tooltip. */
     holds?: string | null;
-    /** Marks after the label (a RomM collection's): Favourites' star, a smart collection's funnel. */
-    marks?: { star: boolean; smart: boolean; smartTitle: string };
+    /** Marks after the label (a RomM, Steam or GOG collection's): Favourites' star, a smart or dynamic
+     *  collection's funnel, Hidden games' eye-off. `starTitle` defaults to RomM's "Favourites". */
+    marks?: { star: boolean; smart: boolean; smartTitle: string; starTitle?: string; hidden?: boolean; hiddenTitle?: string };
     /** A caption drawn above this row, not a row (RomM's "Public"
-     *  separator): no hover, no focus, no count. `line`: with a hairline. */
+     *  separator): no hover, no focus, no count. `line`: with a hairline.
+     *  An empty caption is the hairline alone (Steam's and GOG's before Hidden games). */
     separator?: { caption: string; label: string; line: boolean } | null;
   };
 
@@ -122,15 +124,16 @@
 {/snippet}
 
 {#snippet marksOf(entry: RailPaneEntry)}
-  {#if entry.marks?.star}<span class="rail-mark-ic star" title="Favourites"><Icon name="star" size={11} /></span>{/if}
+  {#if entry.marks?.star}<span class="rail-mark-ic star" title={entry.marks.starTitle ?? 'Favourites'}><Icon name="star" size={11} /></span>{/if}
   {#if entry.marks?.smart}<span class="rail-mark-ic" title={entry.marks.smartTitle}><Icon name="funnel" size={12} /></span>{/if}
+  {#if entry.marks?.hidden}<span class="rail-mark-ic" title={entry.marks.hiddenTitle}><Icon name="eyeOff" size={12} /></span>{/if}
 {/snippet}
 
 {#snippet row(entry: RailPaneEntry<K>)}
     {#if entry.separator}
       <!-- RommStorefront prototype `.rc-sep`: a captioned hairline, not a row. -->
-      <div class="rail-sep" class:first={!entry.separator.line} role="separator" aria-label={entry.separator.label}>
-        <span>{entry.separator.caption}</span>
+      <div class="rail-sep" class:first={!entry.separator.line} class:bare={entry.separator.caption === ''} role="separator" aria-label={entry.separator.label}>
+        {#if entry.separator.caption !== ''}<span>{entry.separator.caption}</span>{/if}
       </div>
     {/if}
     {#if entry.heading}
@@ -667,6 +670,12 @@
   .rail-sep.first {
     margin-top: 0;
     border-top: 0;
+  }
+
+  /* GameStores prototype `.sc-sep`: the hairline before Hidden games, no caption. */
+  .rail-sep.bare {
+    margin: 3px 8px 3px 42px;
+    padding: 0;
   }
 
   .rail-spin {

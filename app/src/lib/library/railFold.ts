@@ -12,10 +12,11 @@ export type RailGroupId = 'drives' | StoreSource | 'romm';
 
 /**
  * A fold in `rail_closed`: a group, or a row that folds rows nested under it
- * (itch.io's Collections, `itch:collections`; RomM's Platforms and
+ * (itch.io's, Steam's and GOG's Collections, `itch:collections`,
+ * `steam:collections`, `gog:collections`; RomM's Platforms and
  * Collections, `romm:platforms` and `romm:collections`).
  */
-export type RailFoldId = RailGroupId | 'itch:collections' | 'romm:platforms' | 'romm:collections';
+export type RailFoldId = RailGroupId | 'itch:collections' | 'steam:collections' | 'gog:collections' | 'romm:platforms' | 'romm:collections';
 
 /** Every group GRID draws, in rail order: Backup drives, then the storefronts by name. */
 export const RAIL_GROUP_IDS: readonly RailGroupId[] = ['drives', 'amazon', 'epic', 'gog', 'itch', 'romm', 'steam'];

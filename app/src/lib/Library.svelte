@@ -155,7 +155,32 @@
   import { ensureItchCollections, itchCols, refreshItchCollection, refreshItchCollections } from './stores/itchCollections.svelte';
   import ItchCollectionsHeader from './gamestores/desktop/ItchCollectionsHeader.svelte';
   import ItchCollectionsOverview from './gamestores/desktop/ItchCollectionsOverview.svelte';
-  import { buyOnItch, openItchKeyForm, openItchPage } from './gamestores/desktop/ui.svelte';
+  import { buyOnItch, openItchKeyForm, openItchPage, openStoreLibrary } from './gamestores/desktop/ui.svelte';
+  import {
+    colPanel as storeColPanel,
+    colNoMatch as storeColNoMatch,
+    colsSearchPlaceholder,
+    COLS_SOURCES,
+    DYNAMIC_MARK_TITLE,
+    FAVORITES_MARK_TITLE,
+    findStoreCollection,
+    HIDDEN_MARK_TITLE,
+    isColsSource,
+    parseStoreColKey,
+    storeColsChevronLabel,
+    storeColsFallback,
+    storeColsFold,
+    storeColsOverview,
+    storeColsRail,
+    storeColView,
+    storeHiddenKey,
+    type ColsSource,
+    type StoreColAct,
+    type StoreColsRail,
+  } from './gamestores/storeCollections';
+  import { followStoreCollections, refreshStoreCollections, storeCols } from './stores/storeCollections.svelte';
+  import StoreCollectionsHeader from './gamestores/desktop/StoreCollectionsHeader.svelte';
+  import StoreCollectionsOverview from './gamestores/desktop/StoreCollectionsOverview.svelte';
 
   let { active }: { active: boolean } = $props();
 
@@ -268,6 +293,55 @@
   type ColRow = ItchColsRail['row'] | ItchColsRail['nested'][number];
   let colRows = $derived(new Map<string, ColRow>(colsRail ? [[colsRail.row.key, colsRail.row], ...colsRail.nested.map((n): [string, ColRow] => [n.key, n])] : []));
 
+  // Steam and GOG › Collections (GameStores README § Collections: Steam and
+  // GOG): a third row in the Steam and GOG groups while the store can list
+  // your games, its collections and Hidden games nested under it. Each
+  // store's collections load once its row can show.
+  $effect(() => {
+    for (const source of COLS_SOURCES) {
+      const st = gameStores.status(source);
+      void st?.connection;
+      void st?.owned;
+      void st?.steam?.key;
+      void st?.tool.state;
+      untrack(() => followStoreCollections(source));
+    }
+  });
+  const storeGameOf = (key: string) => gameStores.game(key);
+  let storeColRails = $derived(
+    new Map<string, StoreColsRail>(
+      COLS_SOURCES.flatMap((source) => {
+        const r = storeColsRail(
+          source,
+          gameStores.status(source),
+          storeCols.state(source),
+          !uiSettings.railGroupClosed(storeColsFold(source)),
+          librarySelection.key,
+          storeGameOf,
+        );
+        return r ? [[source, r] as [string, StoreColsRail]] : [];
+      }),
+    ),
+  );
+  /** Steam's and GOG's Collections rows and their nested rows, by key. */
+  type StoreColRow = { rail: StoreColsRail; row: StoreColsRail['row'] | StoreColsRail['nested'][number]; top: boolean };
+  let storeColRows = $derived(
+    new Map<string, StoreColRow>(
+      [...storeColRails.values()].flatMap((rail) => [
+        [rail.row.key, { rail, row: rail.row, top: true }] as [string, StoreColRow],
+        ...rail.nested.map((n): [string, StoreColRow] => [n.key, { rail, row: n, top: false }]),
+      ]),
+    ),
+  );
+  /** A store group's Collections rail entries. */
+  function storeColEntries(source: string): RailEntry[] {
+    const rail = storeColRails.get(source);
+    if (!rail) return [];
+    return [rail.row, ...rail.nested].map(
+      (r): RailEntry => ({ key: r.key as RailKey, testId: r.testId, label: r.label, count: r.count.kind === 'number' ? r.count.n : 0 }),
+    );
+  }
+
   let entries = $derived([
     ...topRailEntries(romRows, updateRomIds, nowSeconds, drives.withPack).map((e) =>
       e.key === 'all' || e.key === 'recent' || e.key === 'updates' ? { ...e, count: e.count + storeMix[e.key] } : e,
@@ -283,6 +357,7 @@
                 (r): RailEntry => ({ key: r.key as RailKey, testId: r.testId, label: r.label, count: r.count?.kind === 'number' ? r.count.n : 0 }),
               )
             : []),
+          ...storeColEntries(g.source),
         ],
       })),
       ...(rommGroup === null
@@ -304,6 +379,9 @@
     if (key.startsWith('platform:') && rommConnected && !platformsLoaded) return key;
     // An itch.io collection that can't show falls back to Collections, or to itch.io › Installed.
     if (parseItchColKey(key) !== null) return (gameStores.loaded ? itchColsFallback(key, itchStatus, itchCols.state) : key) as RailKey;
+    // A Steam or GOG collection that can't show falls back to Collections, or to the store's Installed.
+    const sc = parseStoreColKey(key);
+    if (sc !== null) return (gameStores.loaded ? storeColsFallback(key, gameStores.status(sc.source), storeCols.state(sc.source)) : key) as RailKey;
     return rommSelectionFallback(key, rommGroup) as RailKey;
   });
   let selected = $derived(entryForKey(entries, selectedKey));
@@ -343,6 +421,16 @@
     const byKey = new Map(colGrid.shown.map((e) => [e.game.key, e]));
     return sortStoreView(colGrid.shown.map((e) => gameStores.game(e.game.key) ?? e.game), sort, installed.list).flatMap((g) => byKey.get(g.key) ?? []);
   });
+
+  // Library › Steam / GOG › Collections, or one collection (Hidden games too).
+  let scView = $derived(parseStoreColKey(selected.key));
+  let scSource = $derived<ColsSource | null>(scView?.source ?? null);
+  let scStatus = $derived(scSource ? gameStores.status(scSource) : null);
+  let scState = $derived(scSource ? storeCols.state(scSource) : null);
+  let scOverview = $derived(scSource && scState ? storeColsOverview(scSource, scStatus, scState) : null);
+  let scSel = $derived(scView?.kind === 'one' && scState ? findStoreCollection(scState, scView.id) : null);
+  let scGrid = $derived(scSel ? storeColView(scSel, storeGameOf, search) : null);
+  let scPanel = $derived(scGrid && scSource ? storeColPanel(scSource, scGrid, 'desktop') : null);
 
   let rows = $derived(
     sortGames(
@@ -414,7 +502,15 @@
 
   /** The cards on screen, whichever grid: the empty state and the focus clamp read it. */
   let gridCount = $derived(
-    driveKey !== null ? driveItems.length : storeSel !== null ? storeList.length : colView !== null ? colList.length : items.length,
+    driveKey !== null
+      ? driveItems.length
+      : storeSel !== null
+        ? storeList.length
+        : colView !== null
+          ? colList.length
+          : scView !== null
+            ? (scGrid?.shown.length ?? 0)
+            : items.length,
   );
 
   // Select mode (GameBackups README): on installed games it backs them up;
@@ -524,6 +620,32 @@
     }
   }
 
+  /** A Steam or GOG overview's or collection's panel action, Refresh and Open Steam / Open GOG.com. */
+  function storeColAct(act: StoreColAct) {
+    const source = scSource;
+    if (source === null) return;
+    switch (act) {
+      case 'refresh':
+      case 'retry':
+        // A collection's Refresh keeps it on screen; the overview's shows the read.
+        void refreshStoreCollections(source, { quiet: scSel !== null });
+        return;
+      case 'recheck':
+        void steamRecheck().then(() => refreshStoreCollections('steam'));
+        return;
+      case 'open_store':
+        void openStoreLibrary(source);
+        return;
+    }
+  }
+
+  /** A Steam or GOG tile (or the "N hidden" chip) opens its collection, with the list under Collections open. */
+  function openStoreCollection(key: string) {
+    const v = parseStoreColKey(key);
+    if (v) setRailGroupClosed(storeColsFold(v.source), false);
+    onRailSelect(key as RailKey);
+  }
+
   /** The RomM Collections overview's panel actions and Refresh. */
   function rommColAct(act: RommColAct) {
     if (act === 'open_romm') void api.openServerPage().catch(() => {});
@@ -540,6 +662,7 @@
   function onRailFold(key: string) {
     if (key === ROMM_PLATFORMS_KEY) toggleRailGroup(ROMM_PLATFORMS_FOLD);
     else if (key === ROMM_COLS_KEY) toggleRailGroup(ROMM_COLS_FOLD);
+    else if (parseStoreColKey(key)?.kind === 'all') toggleRailGroup(storeColsFold(parseStoreColKey(key)!.source));
     else toggleRailGroup(ITCH_COLS_FOLD);
   }
 
@@ -583,6 +706,9 @@
     if (key !== librarySelection.key) leaveSelectMode();
     // Collections' name selects the overview and opens the list if it was folded.
     if (key === ITCH_COLS_KEY && colsRail?.row.chevron) setRailGroupClosed(ITCH_COLS_FOLD, false);
+    // Steam's and GOG's too.
+    const sc = parseStoreColKey(key);
+    if (sc?.kind === 'all' && storeColRails.get(sc.source)?.row.chevron) setRailGroupClosed(storeColsFold(sc.source), false);
     // RomM's Platforms and Collections too (Collections only while it has a list to open).
     if (key === ROMM_PLATFORMS_KEY) setRailGroupClosed(ROMM_PLATFORMS_FOLD, false);
     if (key === ROMM_COLS_KEY && rommRowByKey.get(ROMM_COLS_KEY)?.fold !== 'none') setRailGroupClosed(ROMM_COLS_FOLD, false);
@@ -728,6 +854,38 @@
       icon: entry.key.startsWith('drive:') ? 'drive' : undefined,
       title: entry.title,
     };
+    const sc = storeColRows.get(entry.key);
+    if (sc !== undefined) {
+      const c = sc.row.count;
+      const counted: RailPaneEntry<RailKey> = { ...base, countTestId: sc.row.countTestId, count: c.kind === 'number' ? c.n : undefined, countKind: c.kind };
+      if (sc.top) {
+        const top = sc.rail.row;
+        return {
+          ...counted,
+          selected: top.selected,
+          holds: top.holds,
+          fold: top.chevron ? { open: top.open, label: storeColsChevronLabel(sc.rail.source, top.open) } : 'none',
+        };
+      }
+      const n = sc.row as StoreColsRail['nested'][number];
+      return {
+        ...counted,
+        selected: n.selected,
+        nested: true,
+        marks:
+          n.marks.star || n.marks.smart || n.marks.hidden
+            ? {
+                star: n.marks.star,
+                smart: n.marks.smart,
+                hidden: n.marks.hidden,
+                starTitle: FAVORITES_MARK_TITLE,
+                smartTitle: DYNAMIC_MARK_TITLE,
+                hiddenTitle: HIDDEN_MARK_TITLE,
+              }
+            : undefined,
+        separator: n.separator ? { caption: '', label: 'Hidden games', line: true } : null,
+      };
+    }
     const col = colRows.get(entry.key);
     if (col !== undefined) {
       const c = col.count;
@@ -779,7 +937,9 @@
     const drawn =
       id === 'itch' && !(colsRail?.row.chevron && colsRail.row.open)
         ? all.filter((r) => !r.nested)
-        : id === 'romm'
+        : isColsSource(id) && !(storeColRails.get(id)?.row.chevron && storeColRails.get(id)?.row.open)
+          ? all.filter((r) => !r.nested)
+          : id === 'romm'
           ? all.filter((r) => rommDrawn.has(r.key))
           : all;
     let mark: { mono: string; hue: string } | undefined;
@@ -1177,6 +1337,19 @@
             now={nowSeconds}
             onRefresh={() => colAct('refresh')}
           />
+        {:else if scView !== null && scState !== null && scOverview !== null}
+          <!-- GameStores README § Collections: Steam and GOG: "Steam · Collections", "Cozy evenings · Steam collection", "Hidden games · Steam". -->
+          <StoreCollectionsHeader
+            source={scView.source}
+            state={scState}
+            view={scOverview}
+            collection={scSel}
+            grid={scGrid}
+            updatedAt={scStatus?.refreshed_at ?? 0}
+            now={nowSeconds}
+            onRefresh={() => storeColAct('refresh')}
+            onOpenStore={() => storeColAct('open_store')}
+          />
         {:else if storeSel !== null && storeStatus !== null}
           <!-- GameStores README: "GOG · Installed", its count line, chips and actions. -->
           <StoreViewHeader
@@ -1186,6 +1359,9 @@
             installedCount={gameStores.installed(storeSel.source).length}
             now={nowSeconds}
             onBackupAll={backUpStoreAll}
+            onHidden={() => {
+              if (storeSel && isColsSource(storeSel.source)) openStoreCollection(storeHiddenKey(storeSel.source));
+            }}
           />
         {:else}
         <header data-testid="library-header" class="title-row">
@@ -1213,7 +1389,11 @@
             data-testid="library-search"
             class="search"
             type="search"
-            placeholder={storeSel !== null || colView !== null ? 'Search by title' : librarySearchPlaceholder(folded, selected.key, selected.label)}
+            placeholder={scView !== null
+              ? colsSearchPlaceholder(scSel)
+              : storeSel !== null || colView !== null
+                ? 'Search by title'
+                : librarySearchPlaceholder(folded, selected.key, selected.label)}
             aria-label={drive !== null ? 'Search games on this drive' : 'Search installed games'}
             bind:this={searchEl}
             bind:value={search}
@@ -1231,6 +1411,8 @@
               {ITCH_UNOWNED_SWITCH.label}
             </label>
           {/if}
+          <!-- No Sort in Steam's and GOG's collections: a collection keeps its own order (GameStores README § Collections). -->
+          {#if scView === null}
           <label class="control">
             <span>Sort</span>
             {#if driveKey !== null}
@@ -1247,6 +1429,7 @@
               </select>
             {/if}
           </label>
+          {/if}
           <label class="control">
             <span>Size</span>
             <select data-testid="library-size" value={uiSettings.cardSizeLibrary} onchange={onSizeChange}>
@@ -1256,7 +1439,7 @@
             </select>
           </label>
           <!-- Select: every RomM view; of the store views, GOG › Installed only (GOG backups). -->
-          {#if (storeSel === null && colView === null) || storeSelectable}
+          {#if (storeSel === null && colView === null && scView === null) || storeSelectable}
             <button
               data-testid="library-select"
               class="select-btn"
@@ -1492,6 +1675,41 @@
         >
           {#snippet card(e, i, rect)}
             {@render colCard(e, i, rect)}
+          {/snippet}
+        </CardGrid>
+      {/if}
+    {:else if scView?.kind === 'all' && scOverview !== null && scState !== null}
+      <StoreCollectionsOverview
+        source={scView.source}
+        status={scStatus}
+        state={scState}
+        view={scOverview}
+        query={search}
+        onOpen={openStoreCollection}
+        onAct={storeColAct}
+      />
+    {:else if scView !== null}
+      {#if scGrid === null || scSource === null}
+        <!-- The collection is no longer listed: the selection falls back to Collections. -->
+      {:else if scPanel !== null}
+        <StorePanel panel={{ ...scPanel, kind: 'panel' }} source={scSource} onAct={storeColAct} />
+      {:else if scGrid.shown.length === 0}
+        <p data-testid="library-empty" class="empty panel">{storeColNoMatch(scGrid.collection, search)}</p>
+      {:else}
+        <!-- The store's own cards, in the collection's order (Play / Install / Install in Steam). -->
+        <CardGrid
+          bind:this={grid}
+          gridId="library-grid"
+          labels={uiSettings.cardLabels}
+          display={uiSettings.cardDisplay}
+          cover={(g) => coverPair(null, g.cover || null)}
+          size={uiSettings.cardSizeLibrary}
+          items={scGrid.shown}
+          key={(g) => g.key}
+          selecting={false}
+        >
+          {#snippet card(g, i, rect)}
+            {@render storeCard(g, i, rect, false)}
           {/snippet}
         </CardGrid>
       {/if}

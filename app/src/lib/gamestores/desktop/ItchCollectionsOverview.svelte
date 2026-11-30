@@ -7,9 +7,8 @@
   // In their place: "Loading your itch.io collections…" over blank tiles,
   // No collections yet, Collections need an API key, Couldn’t load.
   import { ITCH_COLS_LOADING, itchOverview, itchOverviewPanel, itchTiles, type ItchColAct, type ItchColsState } from '../itchCollections';
-  import StoreMark from './StoreMark.svelte';
   import StorePanel from './StorePanel.svelte';
-  import ItchStripCell from './ItchStripCell.svelte';
+  import CollectionTile from './CollectionTile.svelte';
 
   let {
     state,
@@ -40,17 +39,7 @@
 {:else}
   <div class="tiles" data-testid="itch-collection-tiles">
     {#each tiles as t (t.id)}
-      <button class="tile" data-testid={t.testId} onclick={() => onOpen(t.key)}>
-        <span class="strip" class:none={t.covers.length === 0}>
-          {#if t.covers.length === 0}
-            <StoreMark source="itch" size="lg" />
-          {:else}
-            {#each t.covers as c, i (i)}<ItchStripCell cover={c} />{/each}
-          {/if}
-        </span>
-        <b>{t.title}</b>
-        <span class="note">{t.line}</span>
-      </button>
+      <CollectionTile source="itch" name={t.title} covers={t.covers} line={t.line} testId={t.testId} onOpen={() => onOpen(t.key)} />
     {/each}
   </div>
 {/if}
@@ -64,64 +53,12 @@
     margin: var(--gutter) 2px 0;
   }
 
-  .tile {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+  .tile.skel {
+    min-height: 118px;
     padding: 10px 10px 12px;
     border: 1px solid var(--line);
     border-radius: var(--r-row);
-    /* A tile sits straight on the art: the panel floor, so its text keeps
-       AA over any background image (app.css "Surface levels"). */
-    background: var(--panel);
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .tile:hover {
-    border-color: var(--line-strong);
     background: linear-gradient(var(--field), var(--field)), var(--panel);
-  }
-
-  .tile:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  .tile b {
-    color: var(--text-h);
-    font-size: 14px;
-  }
-
-  .tile .note {
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .tile.skel {
-    min-height: 118px;
-    cursor: default;
-    background: linear-gradient(var(--field), var(--field)), var(--panel);
-  }
-
-  .strip {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 3px;
-    width: 100%;
-    height: 64px;
-    margin-bottom: 4px;
-    border-radius: calc(var(--r-row) - 2px);
-    overflow: hidden;
-    background: var(--field);
-  }
-
-  .strip.none {
-    grid-template-columns: 1fr;
-    place-items: center;
   }
 
   /* StorePanel's loading line. */

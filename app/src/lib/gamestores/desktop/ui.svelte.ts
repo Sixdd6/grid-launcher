@@ -3,6 +3,7 @@
 // backup) and the actions their buttons run, with the notification cards
 // they raise. Desktop only: TV mode (lib/tv) has its own; both read the pure
 // modules in `gamestores/` and the rune store `stores/gameStores.svelte.ts`.
+import { openLibraryCard, type ColsSource } from '../storeCollections';
 import {
   api,
   type DownloadEntry,
@@ -412,6 +413,16 @@ export async function openItchPage(url: string): Promise<void> {
     await api.itchOpenPage(url);
   } catch (err) {
     showCard(refusedNotice('Couldn’t open itch.io', errText(err)), 'itch');
+  }
+}
+
+/** Open Steam / Open GOG.com (Collections, Hidden games): Steam's Library, or the GOG.com library in the browser, with its card. */
+export async function openStoreLibrary(source: ColsSource): Promise<void> {
+  try {
+    await api.storeOpenLibrary(source);
+    showCard({ text: openLibraryCard(source, 'desktop').text, error: false, action: null }, source);
+  } catch (err) {
+    showCard(refusedNotice(source === 'steam' ? 'Couldn’t open Steam' : 'Couldn’t open GOG.com', errText(err)), source);
   }
 }
 

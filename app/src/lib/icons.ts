@@ -97,6 +97,14 @@ export const ICONS = {
    * `RC_FUNNEL`).
    */
   funnel: 'M4 5h16l-6.2 7.6v5.2l-3.6 1.8v-7Z',
+
+  /**
+   * Outline eye struck through: an 18-unit diagonal from (3, 3) to (21, 21)
+   * over an eye whose lids reach x 2.5–21.5. Hidden games' mark and the
+   * "N hidden" chip (GameStores prototype `SC_EYEOFF`).
+   */
+  eyeOff:
+    'M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c5 0 8.5 4.3 9.5 7a12 12 0 0 1-2.6 3.7M6.6 6.6C4.4 8 3 10.2 2.5 12c1 2.7 4.5 7 9.5 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2',
 } as const;
 
 export type IconName = keyof typeof ICONS;
