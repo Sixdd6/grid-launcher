@@ -55,6 +55,7 @@ use grid_core::stores::itch::auth::{self, ItchAuthError, ItchLogin, CALLBACK_TIM
 use grid_core::stores::itch::butlerd::{
     ButlerdError, Client, Daemon, DaemonConfig, Uploads, ITCH_ADDRESS,
 };
+use grid_core::stores::itch::collections::{self as itch_collections, ItchCollectionEntry};
 use grid_core::stores::itch::install::{
     self as itch_install, is_installable, pick_default_upload, upload_platform, ItchInstallRequest,
     ItchJobCtx,
@@ -63,9 +64,11 @@ use grid_core::stores::itch::installer::looks_like_setup;
 use grid_core::stores::itch::launch::{Host, TargetPlatform};
 use grid_core::stores::itch::list::{self, ItchGame, ItchHidden};
 use grid_core::stores::itch::relink::{self, Relink};
-use grid_core::stores::itch::types::{Game, Profile, Upload};
+use grid_core::stores::itch::types::{Collection, CollectionGame, Game, Profile, Upload};
 use grid_core::stores::itch::update::{self, ItchUpdate};
-use grid_core::stores::itch::{ItchMeta, ITCH_CLIENT_ID, ITCH_FOLDER, ITCH_REDIRECT_URI};
+use grid_core::stores::itch::{
+    browser_scopes_cover, ItchMeta, ITCH_CLIENT_ID, ITCH_FOLDER, ITCH_REDIRECT_URI, ITCH_SCOPES,
+};
 use grid_core::stores::paths;
 use grid_core::stores::tools::{self, StoreTool};
 use grid_core::stores::{GameKey, StoreError, StoreKind, SyncMode};
@@ -74,10 +77,11 @@ use serde::Serialize;
 
 use super::{default_install_dir, BoxFut, JobCtx, StoreBackend, StoreEvent, StoreShared};
 use crate::commands::stores::{
-    ItchCard, ItchGameFacts, ItchHiddenCounts, OwnedState, StoreCloudState, StoreConnection,
-    StoreGame, StoreGameSettings, StoreInstallOptions, StoreInstallRequest, StoreLibrary,
-    StoreLoginEvent, StoreNotice, StoreSaveConflict, StoreStatus, StoreVersionOption, ToolState,
-    ToolStatus,
+    ItchCard, ItchCollection, ItchCollectionGame, ItchCollectionGames, ItchCollections,
+    ItchCollectionsState, ItchGameFacts, ItchHiddenCounts, OwnedState, StoreCloudState,
+    StoreConnection, StoreGame, StoreGameSettings, StoreInstallOptions, StoreInstallRequest,
+    StoreLibrary, StoreLoginEvent, StoreNotice, StoreSaveConflict, StoreStatus, StoreVersionOption,
+    ToolState, ToolStatus,
 };
 use crate::store_auth::LoginSpec;
 
@@ -171,6 +175,55 @@ impl ItchLoginError {
     fn other(message: impl Into<String>) -> ItchLoginError {
         ItchLoginError::new(login_code::OTHER, message)
     }
+}
+
+/// What the UI acts on when `itch_collections` / `itch_collection_games`
+/// refuse ([`ItchCollectionsError::code`]).
+pub mod collections_code {
+    /// itch.io isn't signed in (or needs signing in again).
+    pub const NOT_CONNECTED: &str = "not_connected";
+    /// Signed in through the browser: collections need an API key.
+    pub const NEEDS_API_KEY: &str = "needs_api_key";
+    /// itch.io couldn't be reached.
+    pub const NETWORK: &str = "network";
+    /// butler is missing or didn't answer.
+    pub const BUTLER_FAILED: &str = "butler_failed";
+    /// Anything else (itch.io refused): the message says.
+    pub const OTHER: &str = "other";
+}
+
+/// A refused collections command: GRID's own fixed words and a
+/// [`collections_code`], never butler's or itch.io's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCollectionsError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ItchCollectionsError {
+    fn new(code: &'static str, message: &str) -> ItchCollectionsError {
+        ItchCollectionsError {
+            code,
+            message: message.to_string(),
+        }
+    }
+}
+
+const COLLECTIONS_NOT_CONNECTED: &str = "Sign in to itch.io first.";
+const COLLECTIONS_NEED_KEY: &str =
+    "itch.io shows your collections to GRID only when you sign in with an API key.";
+const COLLECTIONS_NETWORK: &str = "GRID couldn\u{2019}t reach itch.io. Check your connection.";
+const COLLECTIONS_BUTLER: &str = "butler isn\u{2019}t working. Try again in a moment.";
+const COLLECTIONS_OTHER: &str = "itch.io couldn\u{2019}t load your collections. Try again later.";
+const COLLECTION_OTHER: &str = "itch.io couldn\u{2019}t load this collection. Try again later.";
+
+/// A browser sign-in from before GRID asked for every scope in
+/// `ITCH_SCOPES` (or one whose way in isn't known): itch.io shows Sign in
+/// again. An API key has no scopes.
+fn needs_new_scopes(config: &ItchConfig) -> bool {
+    config.connected
+        && config.signed_in_with != LoginVia::ApiKey.as_str()
+        && !browser_scopes_cover(&config.browser_scopes)
 }
 
 /// The code for a browser sign-in's own error, or a pasted key GRID
@@ -435,6 +488,17 @@ pub trait ItchApi: Send + Sync {
     fn owned(&self, profile_id: i64) -> BoxFut<'_, Result<ItchOwned, StoreError>>;
     /// `Install.GetUploads`.
     fn uploads(&self, game_id: i64, profile_id: i64) -> BoxFut<'_, Result<Uploads, StoreError>>;
+    /// The profile's collections (`Fetch.ProfileCollections`, cached, then
+    /// fresh when stale). Only after an API-key sign-in.
+    fn collections(&self, profile_id: i64) -> BoxFut<'_, Result<Vec<Collection>, StoreError>>;
+    /// A collection's games (`Fetch.Collection.Games`, cached, then fresh
+    /// when stale; `fresh`: from itch.io). Only after an API-key sign-in.
+    fn collection_games(
+        &self,
+        profile_id: i64,
+        collection_id: i64,
+        fresh: bool,
+    ) -> BoxFut<'_, Result<Vec<CollectionGame>, StoreError>>;
     /// The updates butler has for the itch rows among `rows`.
     fn check_updates(
         &self,
@@ -616,6 +680,26 @@ impl ItchApi for RealItch {
             Ok(client.install_get_uploads(game_id, profile_id).await?)
         })
     }
+    fn collections(&self, profile_id: i64) -> BoxFut<'_, Result<Vec<Collection>, StoreError>> {
+        Box::pin(async move {
+            let client = self.butler.client().await?;
+            client.collections(profile_id).await.map_err(login_failure)
+        })
+    }
+    fn collection_games(
+        &self,
+        profile_id: i64,
+        collection_id: i64,
+        fresh: bool,
+    ) -> BoxFut<'_, Result<Vec<CollectionGame>, StoreError>> {
+        Box::pin(async move {
+            let client = self.butler.client().await?;
+            client
+                .collection_games(profile_id, collection_id, fresh)
+                .await
+                .map_err(login_failure)
+        })
+    }
     fn check_updates(
         &self,
         rows: Vec<InstalledGame>,
@@ -694,6 +778,9 @@ struct ItchState {
     hidden: ItchHidden,
     /// The itch pages by game id, for `Install.Queue`.
     pages: HashMap<String, Game>,
+    /// The collections' games by game id (every collection opened since
+    /// the sign-in), so a game the owned list doesn't have installs too.
+    collection_games: HashMap<String, ItchCollectionEntry>,
     refreshed_at: i64,
     last_error: String,
     login: LoginPhase,
@@ -719,6 +806,7 @@ impl Default for ItchState {
             games: Vec::new(),
             hidden: ItchHidden::default(),
             pages: HashMap::new(),
+            collection_games: HashMap::new(),
             refreshed_at: 0,
             last_error: String::new(),
             login: LoginPhase::Idle,
@@ -835,7 +923,11 @@ impl ItchStore {
         let mut state = self.state.lock().unwrap();
         state.tool = tool;
         if config.connected && config.profile_id > 0 {
-            state.connection = StoreConnection::Connected;
+            state.connection = if needs_new_scopes(&config) {
+                StoreConnection::Expired
+            } else {
+                StoreConnection::Connected
+            };
             state.username = config.username.clone();
             state.profile_id = config.profile_id;
         }
@@ -848,6 +940,20 @@ impl ItchStore {
     pub async fn check_login(self: &Arc<Self>) {
         let config = self.itch_config();
         if !config.connected || config.profile_id <= 0 || !self.api.tool_installed() {
+            return;
+        }
+        if needs_new_scopes(&config) {
+            // A browser sign-in from before GRID asked for every scope it
+            // needs now (downloads): Sign in again, once, quietly as for a
+            // login butler lost. butler isn't asked.
+            {
+                let mut state = self.state.lock().unwrap();
+                if state.login != LoginPhase::Idle {
+                    return;
+                }
+                state.connection = StoreConnection::Expired;
+            }
+            self.changed();
             return;
         }
         let found = self.api.saved_login(config.profile_id).await;
@@ -1199,6 +1305,10 @@ impl ItchStore {
                     itch.username = saved.username;
                     itch.profile_id = saved.profile_id;
                     itch.signed_in_with = via.as_str().to_string();
+                    itch.browser_scopes = match via {
+                        LoginVia::Browser => ITCH_SCOPES.to_string(),
+                        LoginVia::ApiKey => String::new(),
+                    };
                 });
                 self.emit(StoreEvent::Login(login_event(
                     "connected",
@@ -1254,6 +1364,7 @@ impl ItchStore {
             itch.username.clear();
             itch.profile_id = 0;
             itch.signed_in_with.clear();
+            itch.browser_scopes.clear();
         });
         {
             let mut state = self.state.lock().unwrap();
@@ -1392,14 +1503,202 @@ impl ItchStore {
         self.changed();
     }
 
+    /// An owned game, else a game from a collection opened since sign-in.
     pub fn game(&self, game_id: &str) -> Option<ItchGame> {
-        self.state
-            .lock()
-            .unwrap()
+        let state = self.state.lock().unwrap();
+        state
             .games
             .iter()
             .find(|game| game.game_id == game_id)
+            .or_else(|| state.collection_games.get(game_id).map(|entry| &entry.game))
             .cloned()
+    }
+
+    // --- collections ------------------------------------------------------------------
+
+    /// Why collections can't be read now: `None` when they can (signed in
+    /// with an API key, butler ready), else the state the UI shows or the
+    /// refusal. A browser (OAuth) sign-in never asks butler: itch.io gives
+    /// third-party apps no `collection:view` scope.
+    fn collections_gate(&self) -> Result<i64, Result<ItchCollectionsState, ItchCollectionsError>> {
+        let (connection, tool, profile_id) = {
+            let state = self.state.lock().unwrap();
+            (state.connection, state.tool.clone(), state.profile_id)
+        };
+        if connection != StoreConnection::Connected || profile_id <= 0 {
+            return Err(Ok(ItchCollectionsState::NotConnected));
+        }
+        if self.itch_config().signed_in_with != LoginVia::ApiKey.as_str() {
+            return Err(Ok(ItchCollectionsState::NeedsApiKey));
+        }
+        if tool != ToolPhase::Installed {
+            return Err(Err(ItchCollectionsError::new(
+                collections_code::BUTLER_FAILED,
+                COLLECTIONS_BUTLER,
+            )));
+        }
+        Ok(profile_id)
+    }
+
+    /// A failed collections call as GRID's fixed words, the login state kept
+    /// in step; one log line without butler's words.
+    fn collections_error(&self, error: StoreError, other: &str) -> ItchCollectionsError {
+        let refused = match error {
+            StoreError::Network(_) => {
+                ItchCollectionsError::new(collections_code::NETWORK, COLLECTIONS_NETWORK)
+            }
+            StoreError::ToolMissing(_) | StoreError::ToolFailed { .. } => {
+                ItchCollectionsError::new(collections_code::BUTLER_FAILED, COLLECTIONS_BUTLER)
+            }
+            StoreError::LoginExpired | StoreError::NotSignedIn => {
+                let _ = self.store_error(StoreError::LoginExpired);
+                ItchCollectionsError::new(
+                    collections_code::NOT_CONNECTED,
+                    COLLECTIONS_NOT_CONNECTED,
+                )
+            }
+            _ => ItchCollectionsError::new(collections_code::OTHER, other),
+        };
+        tracing::info!("stores: itch.io collections not loaded ({})", refused.code);
+        refused
+    }
+
+    /// `itch_collections`: the user's collections in itch.io's order, or
+    /// why there are none to show (`not_connected`, `needs_api_key`).
+    pub async fn collections(&self) -> Result<ItchCollections, ItchCollectionsError> {
+        let profile_id = match self.collections_gate() {
+            Ok(id) => id,
+            Err(Ok(state)) => {
+                return Ok(ItchCollections {
+                    state,
+                    collections: Vec::new(),
+                })
+            }
+            Err(Err(refused)) => return Err(refused),
+        };
+        let found = self
+            .api
+            .collections(profile_id)
+            .await
+            .map_err(|e| self.collections_error(e, COLLECTIONS_OTHER))?;
+        Ok(ItchCollections {
+            state: ItchCollectionsState::Ok,
+            collections: found
+                .into_iter()
+                .filter(|c| c.id > 0)
+                .map(|c| ItchCollection {
+                    id: c.id,
+                    title: c.title.trim().to_string(),
+                    games_count: c.games_count.max(0),
+                })
+                .collect(),
+        })
+    }
+
+    /// `itch_collection_games`: a collection's downloadable games
+    /// (`itch::collections`), each with its installed state, and how many
+    /// the hide rules left out. The games are kept, so one the owned list
+    /// doesn't have can install (`store_install`, `itch:<id>`, no key).
+    pub async fn collection_games(
+        &self,
+        collection_id: i64,
+        fresh: bool,
+    ) -> Result<ItchCollectionGames, ItchCollectionsError> {
+        let profile_id = match self.collections_gate() {
+            Ok(id) => id,
+            Err(Ok(ItchCollectionsState::NeedsApiKey)) => {
+                return Err(ItchCollectionsError::new(
+                    collections_code::NEEDS_API_KEY,
+                    COLLECTIONS_NEED_KEY,
+                ))
+            }
+            Err(Ok(_)) => {
+                return Err(ItchCollectionsError::new(
+                    collections_code::NOT_CONNECTED,
+                    COLLECTIONS_NOT_CONNECTED,
+                ))
+            }
+            Err(Err(refused)) => return Err(refused),
+        };
+        let items = self
+            .api
+            .collection_games(profile_id, collection_id, fresh)
+            .await
+            .map_err(|e| self.collections_error(e, COLLECTION_OTHER))?;
+        let rows = self.installed_rows();
+        let mut state = self.state.lock().unwrap();
+        let owned_keys: HashMap<i64, i64> = state
+            .games
+            .iter()
+            .filter_map(|game| {
+                let id = game.game_id.parse::<i64>().ok()?;
+                Some((id, game.download_key_id?))
+            })
+            .collect();
+        let installed: HashSet<i64> = rows
+            .iter()
+            .filter_map(|row| row.store_id.parse::<i64>().ok())
+            .chain(
+                state
+                    .games
+                    .iter()
+                    .filter(|game| game.installed.is_some())
+                    .filter_map(|game| game.game_id.parse::<i64>().ok()),
+            )
+            .collect();
+        let view =
+            itch_collections::collection_view(&items, &owned_keys, &installed, Host::current());
+        let updates: HashMap<String, String> = state
+            .updates
+            .iter()
+            .map(|(id, update)| (id.clone(), update_version(update)))
+            .collect();
+        let host = Host::current();
+        let games = view
+            .games
+            .iter()
+            .map(|entry| {
+                let id = entry.game.game_id.as_str();
+                let game = match rows.iter().find(|row| row.store_id == id) {
+                    Some(row) => {
+                        installed_store_game(row, Some(&entry.game), &updates, &state, host)
+                    }
+                    None => available_store_game(&entry.game, &state, host),
+                };
+                ItchCollectionGame {
+                    game,
+                    owned: entry.owned,
+                    free: entry.free,
+                    installable: entry.installable,
+                    store_url: entry.store_url.clone(),
+                }
+            })
+            .collect();
+        for entry in view.games {
+            state
+                .collection_games
+                .insert(entry.game.game_id.clone(), entry);
+        }
+        Ok(ItchCollectionGames {
+            collection_id,
+            games,
+            hidden: view.hidden,
+        })
+    }
+
+    /// A collection game GRID may not install: a paid game the user doesn't
+    /// own ("Buy on itch.io"). Owned games and games no collection listed
+    /// pass.
+    fn refuse_unowned(&self, store_id: &str) -> Result<(), String> {
+        let state = self.state.lock().unwrap();
+        let owned = state.games.iter().any(|game| game.game_id == store_id);
+        match state.collection_games.get(store_id) {
+            Some(entry) if !owned && !entry.installable => Err(format!(
+                "Buy {} on itch.io first, then install it here.",
+                entry.game.title
+            )),
+            _ => Ok(()),
+        }
     }
 
     // --- updates ----------------------------------------------------------------------
@@ -1576,6 +1875,7 @@ impl ItchStore {
     async fn install_options_for(&self, store_id: &str) -> Result<StoreInstallOptions, String> {
         self.ensure_can_install()?;
         let game_id = game_id_of(store_id)?;
+        self.refuse_unowned(store_id)?;
         let uploads = self
             .api
             .uploads(game_id, self.profile_id())
@@ -1614,6 +1914,7 @@ impl ItchStore {
     ) -> Result<StoreJob, String> {
         self.ensure_can_install()?;
         let game_id = game_id_of(&store_id)?;
+        self.refuse_unowned(&store_id)?;
         let profile_id = self.profile_id();
         let cached = self.state.lock().unwrap().uploads.get(&store_id).cloned();
         let uploads = match cached {
@@ -1636,7 +1937,14 @@ impl ItchStore {
         }
         let (page, key) = {
             let state = self.state.lock().unwrap();
-            let page = state.pages.get(&store_id).cloned();
+            // An owned page first, else the collection's (a free game the
+            // owned list doesn't have installs without a key).
+            let page = state.pages.get(&store_id).cloned().or_else(|| {
+                state
+                    .collection_games
+                    .get(&store_id)
+                    .map(|entry| entry.page.clone())
+            });
             let key = state
                 .games
                 .iter()
@@ -2425,63 +2733,19 @@ fn assemble_games(
     updates: &HashMap<String, String>,
     host: Host,
 ) -> (Vec<StoreGame>, Vec<StoreGame>) {
-    let games: HashMap<&str, &ItchGame> = state
-        .games
+    // The owned list's facts, else a collection's (a game installed from a
+    // collection the owned list doesn't have).
+    let mut games: HashMap<&str, &ItchGame> = state
+        .collection_games
         .iter()
-        .map(|game| (game.game_id.as_str(), game))
+        .map(|(id, entry)| (id.as_str(), &entry.game))
         .collect();
+    games.extend(state.games.iter().map(|game| (game.game_id.as_str(), game)));
     let installed: Vec<StoreGame> = rows
         .iter()
         .map(|row| {
-            let meta = ItchMeta::from_json(&row.store_meta);
             let game = games.get(row.store_id.as_str()).copied();
-            let update = updates
-                .get(&row.store_id)
-                .filter(|_| !state.updated.contains(&row.store_id));
-            let installed_platform = TargetPlatform::parse(&meta.platform)
-                .map(platform_word)
-                .or_else(|| Some(platform_word(host.native_platform())));
-            StoreGame {
-                key: GameKey::store(StoreKind::Itch, row.store_id.clone()).to_string(),
-                source: SOURCE.to_string(),
-                store_id: row.store_id.clone(),
-                title: row.title.clone(),
-                installed: true,
-                cover: game
-                    .map(|game| game.cover.clone())
-                    .filter(|cover| !cover.is_empty())
-                    .unwrap_or_else(|| row.cover_large_path.clone()),
-                screenshots: Vec::new(),
-                description: game
-                    .map(|game| game.short_text.clone())
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| row.description.clone()),
-                developer: game
-                    .map(|game| game.developer.clone())
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| row.companies.clone()),
-                genres: Vec::new(),
-                year: String::new(),
-                platforms: game
-                    .map(game_platforms)
-                    .unwrap_or_else(|| installed_platform.clone().into_iter().collect::<Vec<_>>()),
-                installed_platform,
-                download_bytes: 0,
-                disk_bytes: row.filesize_bytes.max(0) as u64,
-                version: meta.version_label.clone(),
-                update_version: update.cloned().unwrap_or_default(),
-                origin: Some(ORIGIN.to_string()),
-                not_supported: String::new(),
-                dlc: Vec::new(),
-                cloud: "none".to_string(),
-                last_sync: 0,
-                install_dir: row.native_game_dir.clone(),
-                compat_tool: row.native_compat_tool.clone(),
-                itch: Some(ItchGameFacts {
-                    build_file: meta.build_file.clone(),
-                    via_installer: meta.via_installer,
-                }),
-            }
+            installed_store_game(row, game, updates, state, host)
         })
         .collect();
     let installed_ids: HashSet<&str> = rows.iter().map(|row| row.store_id.as_str()).collect();
@@ -2490,38 +2754,100 @@ fn assemble_games(
         .iter()
         .filter(|game| !game.game_id.is_empty())
         .filter(|game| !installed_ids.contains(game.game_id.as_str()))
-        .map(|game| {
-            let size = state.sizes.get(&game.game_id).copied().unwrap_or(0);
-            StoreGame {
-                key: GameKey::store(StoreKind::Itch, game.game_id.clone()).to_string(),
-                source: SOURCE.to_string(),
-                store_id: game.game_id.clone(),
-                title: game.title.clone(),
-                installed: false,
-                cover: game.cover.clone(),
-                screenshots: Vec::new(),
-                description: game.short_text.clone(),
-                developer: game.developer.clone(),
-                genres: Vec::new(),
-                year: String::new(),
-                platforms: game_platforms(game),
-                installed_platform: None,
-                download_bytes: size,
-                disk_bytes: size,
-                version: String::new(),
-                update_version: String::new(),
-                origin: None,
-                not_supported: not_supported(game, host),
-                dlc: Vec::new(),
-                cloud: "none".to_string(),
-                last_sync: 0,
-                install_dir: String::new(),
-                compat_tool: String::new(),
-                itch: None,
-            }
-        })
+        .map(|game| available_store_game(game, state, host))
         .collect();
     (installed, available)
+}
+
+/// An installed itch.io row as a `StoreGame`, with the itch.io facts of
+/// `game` when GRID has them.
+fn installed_store_game(
+    row: &InstalledGame,
+    game: Option<&ItchGame>,
+    updates: &HashMap<String, String>,
+    state: &ItchState,
+    host: Host,
+) -> StoreGame {
+    let meta = ItchMeta::from_json(&row.store_meta);
+    let update = updates
+        .get(&row.store_id)
+        .filter(|_| !state.updated.contains(&row.store_id));
+    let installed_platform = TargetPlatform::parse(&meta.platform)
+        .map(platform_word)
+        .or_else(|| Some(platform_word(host.native_platform())));
+    StoreGame {
+        key: GameKey::store(StoreKind::Itch, row.store_id.clone()).to_string(),
+        source: SOURCE.to_string(),
+        store_id: row.store_id.clone(),
+        title: row.title.clone(),
+        installed: true,
+        cover: game
+            .map(|game| game.cover.clone())
+            .filter(|cover| !cover.is_empty())
+            .unwrap_or_else(|| row.cover_large_path.clone()),
+        screenshots: Vec::new(),
+        description: game
+            .map(|game| game.short_text.clone())
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| row.description.clone()),
+        developer: game
+            .map(|game| game.developer.clone())
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| row.companies.clone()),
+        genres: Vec::new(),
+        year: String::new(),
+        platforms: game
+            .map(game_platforms)
+            .unwrap_or_else(|| installed_platform.clone().into_iter().collect::<Vec<_>>()),
+        installed_platform,
+        download_bytes: 0,
+        disk_bytes: row.filesize_bytes.max(0) as u64,
+        version: meta.version_label.clone(),
+        update_version: update.cloned().unwrap_or_default(),
+        origin: Some(ORIGIN.to_string()),
+        not_supported: String::new(),
+        dlc: Vec::new(),
+        cloud: "none".to_string(),
+        last_sync: 0,
+        install_dir: row.native_game_dir.clone(),
+        compat_tool: row.native_compat_tool.clone(),
+        itch: Some(ItchGameFacts {
+            build_file: meta.build_file.clone(),
+            via_installer: meta.via_installer,
+        }),
+    }
+}
+
+/// An itch.io game that isn't installed as a `StoreGame`.
+fn available_store_game(game: &ItchGame, state: &ItchState, host: Host) -> StoreGame {
+    let size = state.sizes.get(&game.game_id).copied().unwrap_or(0);
+    StoreGame {
+        key: GameKey::store(StoreKind::Itch, game.game_id.clone()).to_string(),
+        source: SOURCE.to_string(),
+        store_id: game.game_id.clone(),
+        title: game.title.clone(),
+        installed: false,
+        cover: game.cover.clone(),
+        screenshots: Vec::new(),
+        description: game.short_text.clone(),
+        developer: game.developer.clone(),
+        genres: Vec::new(),
+        year: String::new(),
+        platforms: game_platforms(game),
+        installed_platform: None,
+        download_bytes: size,
+        disk_bytes: size,
+        version: String::new(),
+        update_version: String::new(),
+        origin: None,
+        not_supported: not_supported(game, host),
+        dlc: Vec::new(),
+        cloud: "none".to_string(),
+        last_sync: 0,
+        install_dir: String::new(),
+        compat_tool: String::new(),
+        itch: None,
+    }
 }
 
 // --- notices --------------------------------------------------------------------------
@@ -2708,6 +3034,13 @@ mod tests {
         relinks: Mutex<Option<Result<Vec<Relink>, &'static str>>>,
         /// Each `relink` call: the itch folder and the rows' store ids.
         relink_calls: Mutex<Vec<(PathBuf, Vec<String>)>>,
+        /// What `collections` answers (default: none), and its calls.
+        collections: Mutex<Option<Result<Vec<Collection>, &'static str>>>,
+        collections_calls: Mutex<Vec<i64>>,
+        /// What `collection_games` answers (default: none), and each
+        /// call's `(profile, collection, fresh)`.
+        collection_items: Mutex<Option<Result<Vec<CollectionGame>, &'static str>>>,
+        collection_calls: Mutex<Vec<(i64, i64, bool)>>,
     }
 
     fn err_of(text: &str) -> StoreError {
@@ -2814,6 +3147,34 @@ mod tests {
         fn uploads(&self, _game_id: i64, _p: i64) -> BoxFut<'_, Result<Uploads, StoreError>> {
             let uploads = self.uploads.lock().unwrap().clone();
             Box::pin(async move { uploads.ok_or(StoreError::Refused("invalid game".into())) })
+        }
+        fn collections(&self, profile_id: i64) -> BoxFut<'_, Result<Vec<Collection>, StoreError>> {
+            self.collections_calls.lock().unwrap().push(profile_id);
+            let result = self
+                .collections
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(Ok(Vec::new()));
+            Box::pin(async move { result.map_err(err_of) })
+        }
+        fn collection_games(
+            &self,
+            profile_id: i64,
+            collection_id: i64,
+            fresh: bool,
+        ) -> BoxFut<'_, Result<Vec<CollectionGame>, StoreError>> {
+            self.collection_calls
+                .lock()
+                .unwrap()
+                .push((profile_id, collection_id, fresh));
+            let result = self
+                .collection_items
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(Ok(Vec::new()));
+            Box::pin(async move { result.map_err(err_of) })
         }
         fn check_updates(
             &self,
@@ -4316,5 +4677,274 @@ mod tests {
             "itch.io: 1 game found \u{b7} 0 to install"
         );
         assert!(notice::finished("store_repair", "x", "itch:1").is_none());
+    }
+
+    // --- collections and scopes -----------------------------------------------------
+
+    fn page(id: i64, title: &str, price: i64) -> Game {
+        Game {
+            id,
+            url: format!("https://frog.itch.io/g{id}"),
+            title: title.into(),
+            kind: "default".into(),
+            classification: "game".into(),
+            platforms: Platforms {
+                linux: Some("all".into()),
+                windows: Some("all".into()),
+                ..Default::default()
+            },
+            min_price: price,
+            ..Default::default()
+        }
+    }
+
+    fn in_collection(position: i64, game: Game) -> CollectionGame {
+        CollectionGame {
+            collection_id: 77,
+            game_id: game.id,
+            game: Some(game),
+            position,
+            blurb: String::new(),
+        }
+    }
+
+    /// Signed in with an API key, butler ready, the owned list loaded
+    /// (games 1, 2 and 3, keyed).
+    async fn key_harness() -> Harness {
+        let h = harness();
+        h.connect_config();
+        *h.fake.tool.lock().unwrap() = true;
+        h.service.load();
+        *h.fake.owned.lock().unwrap() = Some(Ok(three()));
+        h.service.refresh_owned(false).await;
+        h
+    }
+
+    #[tokio::test]
+    async fn collections_list_in_itchs_order_after_an_api_key_sign_in() {
+        let h = key_harness().await;
+        *h.fake.collections.lock().unwrap() = Some(Ok(vec![
+            Collection {
+                id: 77,
+                title: " Cozy picks ".into(),
+                games_count: 5,
+                ..Default::default()
+            },
+            Collection {
+                id: 0,
+                title: "broken".into(),
+                ..Default::default()
+            },
+            Collection {
+                id: 78,
+                title: "Later".into(),
+                games_count: 2,
+                ..Default::default()
+            },
+        ]));
+        let found = h.service.collections().await.unwrap();
+        assert_eq!(found.state, ItchCollectionsState::Ok);
+        assert_eq!(
+            found.collections,
+            [
+                ItchCollection {
+                    id: 77,
+                    title: "Cozy picks".into(),
+                    games_count: 5
+                },
+                ItchCollection {
+                    id: 78,
+                    title: "Later".into(),
+                    games_count: 2
+                },
+            ]
+        );
+        assert_eq!(*h.fake.collections_calls.lock().unwrap(), [4242]);
+        let json = serde_json::to_value(&found).unwrap();
+        assert_eq!(json["state"], "ok");
+        assert_eq!(json["collections"][0]["games_count"], 5);
+    }
+
+    #[tokio::test]
+    async fn a_browser_sign_in_needs_an_api_key_and_never_asks_butler() {
+        let h = harness();
+        h.connect_config();
+        crate::config_write::modify_config(&h.dir.path().join("config.toml"), |c| {
+            c.stores.itch.signed_in_with = "browser".into();
+            c.stores.itch.browser_scopes = ITCH_SCOPES.into();
+            Ok(())
+        })
+        .unwrap();
+        *h.fake.tool.lock().unwrap() = true;
+        h.service.load();
+        assert_eq!(h.service.status().connection, StoreConnection::Connected);
+        let found = h.service.collections().await.unwrap();
+        assert_eq!(found.state, ItchCollectionsState::NeedsApiKey);
+        assert!(found.collections.is_empty());
+        assert_eq!(
+            serde_json::to_value(&found).unwrap()["state"],
+            "needs_api_key"
+        );
+        let refused = h.service.collection_games(77, false).await.unwrap_err();
+        assert_eq!(refused.code, collections_code::NEEDS_API_KEY);
+        assert!(h.fake.collections_calls.lock().unwrap().is_empty());
+        assert!(h.fake.collection_calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn collections_are_not_connected_while_signed_out() {
+        let h = harness();
+        *h.fake.tool.lock().unwrap() = true;
+        h.service.load();
+        let found = h.service.collections().await.unwrap();
+        assert_eq!(found.state, ItchCollectionsState::NotConnected);
+        let refused = h.service.collection_games(77, false).await.unwrap_err();
+        assert_eq!(refused.code, collections_code::NOT_CONNECTED);
+        assert!(h.fake.collections_calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn collection_games_are_flagged_and_installable_ones_kept_for_install() {
+        let h = key_harness().await;
+        h.registry()
+            .upsert_store(&installed_row("9", "linux"))
+            .unwrap();
+        let mut html = page(5, "Browser Toy", 0);
+        html.kind = "html".into();
+        *h.fake.collection_items.lock().unwrap() = Some(Ok(vec![
+            in_collection(1, page(1, "Frog Quest", 999)),
+            in_collection(2, page(20, "Free Pond", 0)),
+            in_collection(3, page(30, "Paid Lake", 499)),
+            in_collection(4, html),
+            in_collection(5, page(9, "Installed Paid", 300)),
+        ]));
+        let found = h.service.collection_games(77, true).await.unwrap();
+        assert_eq!(*h.fake.collection_calls.lock().unwrap(), [(4242, 77, true)]);
+        assert_eq!(found.collection_id, 77);
+        assert_eq!(found.hidden, 1);
+        let rows: Vec<(&str, bool, bool, bool, bool)> = found
+            .games
+            .iter()
+            .map(|g| {
+                (
+                    g.game.key.as_str(),
+                    g.owned,
+                    g.free,
+                    g.installable,
+                    g.game.installed,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("itch:1", true, false, true, false),
+                ("itch:20", false, true, true, false),
+                ("itch:30", false, false, false, false),
+                ("itch:9", true, false, true, true),
+            ]
+        );
+        assert_eq!(found.games[2].store_url, "https://frog.itch.io/g30");
+        // The installed one is the library's installed row.
+        assert_eq!(found.games[3].game.origin.as_deref(), Some("butler"));
+        assert_eq!(found.games[3].game.version, "1.0");
+
+        // A free game the owned list doesn't have installs through
+        // store_install's path; a paid one the user doesn't own is refused.
+        assert_eq!(h.service.game("20").unwrap().title, "Free Pond");
+        *h.fake.uploads.lock().unwrap() = Some(frog_uploads());
+        assert!(h.service.clone().install_options("20".into()).await.is_ok());
+        let refused = h
+            .service
+            .clone()
+            .install_options("30".into())
+            .await
+            .unwrap_err();
+        assert!(refused.contains("Buy Paid Lake on itch.io"), "{refused}");
+        let state = h.service.state.lock().unwrap();
+        assert_eq!(state.collection_games["20"].page.id, 20);
+        assert_eq!(state.collection_games["30"].page.min_price, 499);
+    }
+
+    #[tokio::test]
+    async fn a_game_installed_from_a_collection_keeps_its_facts_in_installed() {
+        let h = key_harness().await;
+        *h.fake.collection_items.lock().unwrap() =
+            Some(Ok(vec![in_collection(1, page(20, "Free Pond", 0))]));
+        h.service.collection_games(77, false).await.unwrap();
+        h.registry()
+            .upsert_store(&installed_row("20", "linux"))
+            .unwrap();
+        let library = h.service.library(&HashMap::new());
+        let pond = library
+            .installed
+            .iter()
+            .find(|g| g.key == "itch:20")
+            .unwrap();
+        assert_eq!(pond.description, "");
+        assert_eq!(pond.platforms, ["linux", "windows"]);
+        assert!(library.available.iter().all(|g| g.key != "itch:20"));
+    }
+
+    #[tokio::test]
+    async fn collection_failures_are_coded_in_grids_words() {
+        let h = key_harness().await;
+        *h.fake.collections.lock().unwrap() = Some(Err("network"));
+        let refused = h.service.collections().await.unwrap_err();
+        assert_eq!(refused.code, collections_code::NETWORK);
+        *h.fake.collection_items.lock().unwrap() = Some(Err("itch.io said: secret words"));
+        let refused = h.service.collection_games(77, false).await.unwrap_err();
+        assert_eq!(refused.code, collections_code::OTHER);
+        assert!(!refused.message.contains("secret words"), "{refused:?}");
+        let json = serde_json::to_value(&refused).unwrap();
+        assert_eq!(json["code"], "other");
+        *h.fake.collections.lock().unwrap() = Some(Err("expired"));
+        let refused = h.service.collections().await.unwrap_err();
+        assert_eq!(refused.code, collections_code::NOT_CONNECTED);
+        assert_eq!(h.service.status().connection, StoreConnection::Expired);
+    }
+
+    #[tokio::test]
+    async fn an_older_browser_sign_in_asks_to_sign_in_again_once() {
+        let h = harness();
+        h.connect_config();
+        crate::config_write::modify_config(&h.dir.path().join("config.toml"), |c| {
+            c.stores.itch.signed_in_with = "browser".into();
+            c.stores.itch.browser_scopes = String::new();
+            Ok(())
+        })
+        .unwrap();
+        *h.fake.tool.lock().unwrap() = true;
+        h.service.load();
+        assert_eq!(h.service.status().connection, StoreConnection::Expired);
+        h.service.check_login().await;
+        assert_eq!(h.service.status().connection, StoreConnection::Expired);
+        assert!(
+            h.fake.saved_calls.lock().unwrap().is_empty(),
+            "butler isn't asked"
+        );
+
+        // Signing in through the browser again saves today's scopes: no
+        // more Sign in again.
+        let (answer, callback) = oneshot::channel();
+        *h.fake.callback.lock().unwrap() = Some(callback);
+        *h.fake.oauth.lock().unwrap() = Some(Ok(account()));
+        h.service
+            .open_login_browser(h.opener(), no_after())
+            .await
+            .unwrap();
+        answer.send(Ok(SecretString::from("code"))).unwrap();
+        until(|| h.service.status().connection == StoreConnection::Connected).await;
+        assert_eq!(h.config().browser_scopes, ITCH_SCOPES);
+        h.service.load();
+        assert_eq!(h.service.status().connection, StoreConnection::Connected);
+
+        // An API key has no scopes, and is never asked again.
+        *h.fake.key.lock().unwrap() = Some(Ok(account()));
+        h.service.login_api_key(FAKE).await.unwrap();
+        assert_eq!(h.config().browser_scopes, "");
+        assert_eq!(h.config().signed_in_with, "api_key");
+        h.service.load();
+        assert_eq!(h.service.status().connection, StoreConnection::Connected);
     }
 }

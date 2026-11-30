@@ -145,7 +145,7 @@ fn developer_of(game: &Game) -> String {
         .unwrap_or_default()
 }
 
-fn entry(game: &Game, game_id: i64, download_key_id: Option<i64>) -> ItchGame {
+pub(super) fn entry(game: &Game, game_id: i64, download_key_id: Option<i64>) -> ItchGame {
     let title = game.title.trim();
     ItchGame {
         game_id: game_id.to_string(),

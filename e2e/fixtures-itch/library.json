@@ -1,5 +1,5 @@
 {
-  "_comment": "The fake butler's itch.io account (fake-tools/butler.mjs). Made-up titles. {BASE} becomes GRID_LAUNCHER_E2E_ITCH_BASE (the mock itch, mock-romm/mock-itch.mjs, which serves /covers/<game id>.png). Keys whose names start with e2e are the fake's own and never go on the wire. Hidden by GRID: Pocket Orbit (type html) and Quiet Tides (classification soundtrack). Key 61007 is a second key for Moss Courier.",
+  "_comment": "The fake butler's itch.io account (fake-tools/butler.mjs). Made-up titles. {BASE} becomes GRID_LAUNCHER_E2E_ITCH_BASE (the mock itch, mock-romm/mock-itch.mjs, which serves /covers/<game id>.png). Keys whose names start with e2e are the fake's own and never go on the wire. Hidden by GRID: Pocket Orbit (type html) and Quiet Tides (classification soundtrack). Key 61007 is a second key for Moss Courier. Games 71011-71013 have no key: they are in the collections only.",
   "user": {
     "id": 9100001,
     "username": "grid-tester",
@@ -17,6 +17,8 @@
       "classification": "game",
       "coverUrl": "{BASE}/covers/71001.png",
       "stillCoverUrl": "",
+      "minPrice": 799,
+      "canBeBought": true,
       "platforms": { "windows": "all", "linux": "amd64" }
     },
     {
@@ -73,6 +75,58 @@
       "coverUrl": "{BASE}/covers/71006.png",
       "stillCoverUrl": "",
       "platforms": { "linux": "all" }
+    },
+    {
+      "id": 71011,
+      "url": "https://fourth-fake-dev.itch.io/paper-kite",
+      "title": "Paper Kite",
+      "shortText": "Fly a kite over a folded paper town. Free.",
+      "type": "default",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71011.png",
+      "stillCoverUrl": "",
+      "platforms": { "linux": "amd64", "windows": "all" }
+    },
+    {
+      "id": 71012,
+      "url": "https://fourth-fake-dev.itch.io/glass-harbor",
+      "title": "Glass Harbor",
+      "shortText": "Trade sea glass between quiet islands.",
+      "type": "default",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71012.png",
+      "stillCoverUrl": "",
+      "minPrice": 499,
+      "canBeBought": true,
+      "platforms": { "linux": "amd64", "windows": "all" }
+    },
+    {
+      "id": 71013,
+      "url": "https://fourth-fake-dev.itch.io/cloud-garden",
+      "title": "Cloud Garden",
+      "shortText": "Grow clouds in your browser.",
+      "type": "html",
+      "classification": "game",
+      "coverUrl": "{BASE}/covers/71013.png",
+      "stillCoverUrl": "",
+      "platforms": {}
+    }
+  ],
+  "collections": [
+    {
+      "_comment": "Fetch.ProfileCollections and Fetch.Collection.Games (API-key logins only). Cozy picks: Lantern Drift (owned), Paper Kite (free, not owned), Glass Harbor (paid, not owned), Cloud Garden (HTML5, hidden by GRID) and Tin Lighthouse (an owned tool, which GRID shows as the library does). Someday: Glass Harbor and Moss Courier (owned).",
+      "id": 51001,
+      "url": "https://grid-tester.itch.io/c/51001/cozy-picks",
+      "title": "Cozy picks",
+      "private": false,
+      "gameIds": [71001, 71011, 71012, 71013, 71006]
+    },
+    {
+      "id": 51002,
+      "url": "https://grid-tester.itch.io/c/51002/someday",
+      "title": "Someday",
+      "private": true,
+      "gameIds": [71012, 71002]
     }
   ],
   "ownedKeys": [
@@ -181,6 +235,34 @@
         "demo": false,
         "preorder": false,
         "platforms": { "linux": "all" }
+      }
+    ],
+    "71011": [
+      {
+        "id": 81011,
+        "filename": "paper-kite-linux.zip",
+        "displayName": "Paper Kite (Linux)",
+        "size": 3145728,
+        "channelName": "linux",
+        "buildId": 0,
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "linux": "amd64" }
+      }
+    ],
+    "71012": [
+      {
+        "id": 81012,
+        "filename": "glass-harbor-linux.zip",
+        "displayName": "Glass Harbor (Linux)",
+        "size": 15728640,
+        "channelName": "linux",
+        "buildId": 0,
+        "type": "default",
+        "demo": false,
+        "preorder": false,
+        "platforms": { "linux": "amd64" }
       }
     ]
   },

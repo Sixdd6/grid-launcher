@@ -10,8 +10,8 @@ follows it.
   one; `urn:ietf:wg:oauth:2.0:oob` is NOT registered). When port 41275 is busy or the browser step fails,
   GRID says so plainly and offers the pasted itch API key. The oob paste-code path is not built unless a
   signed-in test shows itch accepts an unregistered oob URI (itch checks `redirect_uri` only after
-  login, so it can't be tested logged out; try it during the end-of-phase login tests). Scopes: `profile:me profile:owned` (plus `game:view:uploads` if
-  needed). itch tokens don't expire and have no refresh token. butler does the code exchange
+  login, so it can't be tested logged out; try it during the end-of-phase login tests). Scopes: `profile:me profile:owned game:view:uploads` (the last added 2026-11-29; was "if
+  needed"). itch tokens don't expire and have no refresh token. butler does the code exchange
   (`Profile.LoginWithOAuthCode`) and keeps the credential in its own `butler.db` (decision 2026-11-28,
   below), so GRID never holds the OAuth token; a pasted API key goes straight to `Profile.LoginWithAPIKey`.
   Disconnect calls `Profile.Forget` and deletes `<data_dir>/stores/butler/`. `ITCH_CLIENT_ID` is
@@ -33,6 +33,42 @@ follows it.
 - **HTML5 games:** a follow-up phase after the first itch.io release: downloadable HTML5 uploads in a
   separate, locked-down GRID window with no IPC access. Browser-only (hosted) games stay out.
 - Backups to drive, cloud saves, DLC: not supported for itch in v1.
+- **Download scope (2026-11-29):** `ITCH_SCOPES` is `profile:me profile:owned game:view:uploads`
+  (itch's docs: `game:view:uploads` is needed to download owned and free games' files; itch accepted it
+  on the authorize page). No `profile:collections` (not needed, see Collections). Re-sign-in for older
+  browser tokens: a browser sign-in saves the granted scopes in `[stores.itch] browser_scopes` (not
+  secret; an API-key sign-in clears it, Disconnect clears it). At startup (`load`, `check_login`), a
+  connected login whose `signed_in_with` isn't `api_key` and whose `browser_scopes` lack any scope in
+  `ITCH_SCOPES` (`browser_scopes_cover`) loads as `expired`, without asking butler: the existing Sign in
+  again path, once. Adding a scope later works the same way. An install's butler permission error is not
+  mapped separately.
+- **Collections (2026-11-29):** itch.io refuses the `collection:view` OAuth scope for third-party apps
+  ("Invalid scope", verified 2026-11-29), and reading a collection's games needs it. So collections need
+  an API-key sign-in (API keys are unscoped). After a browser sign-in GRID never calls a collection method
+  and answers `needs_api_key`. A collection lists its games with the library's hide rules (`list::
+  hidden_reason`: so a tool shows, as in the library), counting the rest as `hidden`. **installable** =
+  owned (a key in the owned list, or installed) or free (`minPrice` absent/0). Paid games the user doesn't
+  own come back too, not installable, with their store `url` ("Buy on itch.io"). An installable game the
+  owned list doesn't have installs through `store_install` (`itch:<gameId>`, no download key): the
+  service keeps the collection games (page and flags) in memory, and refuses a paid unowned one.
+
+## Collections contract (2026-11-29)
+
+- butlerd: `Fetch.ProfileCollections {profileId, limit, cursor?, fresh}` → `{items: Collection[],
+  nextCursor?, stale?}`; `Fetch.Collection.Games {profileId, collectionId, limit, cursor?, fresh}` →
+  `{items: CollectionGame{collectionId, gameId, game, position, blurb}[], nextCursor?, stale?}`. Both read
+  butler's cache: GRID calls without `fresh`, and again with `fresh: true` when the answer is `stale`
+  (`Client::collections`, `Client::collection_games`; `fresh` from the UI goes straight to itch.io).
+  Cursors are followed to the end. `Game` gained `minPrice` (cents) and `canBeBought`.
+- IPC: `itch_collections` (no args) → `ItchCollections {state: "ok" | "needs_api_key" |
+  "not_connected", collections: {id, title, games_count}[]}` in itch's order (`not_connected` also
+  covers an expired login). `itch_collection_games {collectionId, fresh}` → `ItchCollectionGames
+  {collection_id, games: {game: StoreGame, owned, free, installable, store_url}[], hidden}`; the
+  `StoreGame` is the library's shape and key, installed state filled in.
+- Errors reject as `ItchCollectionsError {code, message}`, code `not_connected` | `needs_api_key` |
+  `network` | `butler_failed` | `other`, with GRID's fixed messages (never butler's or itch.io's text).
+- No new event: a refresh or sign-in change emits `stores-changed` as before, and the UI reloads
+  collections on it.
 
 ## Phases
 

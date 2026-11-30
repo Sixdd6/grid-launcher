@@ -45,8 +45,8 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::types::{
-    Build, Cave, DownloadKey, Game, GameUpdate, InstallLocation, InstallQueueResult, LaunchTarget,
-    Profile, Progress, TaskStarted, Upload,
+    Build, Cave, Collection, CollectionGame, DownloadKey, Game, GameUpdate, InstallLocation,
+    InstallQueueResult, LaunchTarget, Profile, Progress, TaskStarted, Upload,
 };
 use crate::stores::paths;
 use crate::stores::StoreError;
@@ -1073,6 +1073,161 @@ impl Client {
         Ok(caves)
     }
 
+    /// One page of `Fetch.ProfileCollections`: the profile's collections
+    /// from butler's cache (`fresh`: from itch.io first). Needs an API-key
+    /// login: itch.io gives third-party OAuth apps no `collection:view`.
+    pub async fn fetch_profile_collections(
+        &self,
+        profile_id: i64,
+        limit: i64,
+        cursor: Option<&str>,
+        fresh: bool,
+    ) -> Result<CollectionsPage, ButlerdError> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct P<'a> {
+            profile_id: i64,
+            limit: i64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            cursor: Option<&'a str>,
+            fresh: bool,
+        }
+        self.call(
+            "Fetch.ProfileCollections",
+            &P {
+                profile_id,
+                limit,
+                cursor,
+                fresh,
+            },
+            Some(NETWORK_TIMEOUT),
+        )
+        .await
+    }
+
+    /// Every collection, following `nextCursor` to the end. `stale` is true
+    /// when any page was stale.
+    pub async fn fetch_all_collections(
+        &self,
+        profile_id: i64,
+        fresh: bool,
+    ) -> Result<Collections, ButlerdError> {
+        let mut collections = Vec::new();
+        let mut stale = false;
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let page = self
+                .fetch_profile_collections(profile_id, PAGE_LIMIT, cursor.as_deref(), fresh)
+                .await?;
+            collections.extend(page.items);
+            stale |= page.stale;
+            match next_cursor(page.next_cursor, cursor.as_deref()) {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        Ok(Collections { collections, stale })
+    }
+
+    /// One page of `Fetch.Collection.Games`, in the collection's own order.
+    pub async fn fetch_collection_games(
+        &self,
+        profile_id: i64,
+        collection_id: i64,
+        limit: i64,
+        cursor: Option<&str>,
+        fresh: bool,
+    ) -> Result<CollectionGamesPage, ButlerdError> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct P<'a> {
+            profile_id: i64,
+            collection_id: i64,
+            limit: i64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            cursor: Option<&'a str>,
+            fresh: bool,
+        }
+        self.call(
+            "Fetch.Collection.Games",
+            &P {
+                profile_id,
+                collection_id,
+                limit,
+                cursor,
+                fresh,
+            },
+            Some(NETWORK_TIMEOUT),
+        )
+        .await
+    }
+
+    /// Every game of a collection, following `nextCursor` to the end.
+    /// `stale` is true when any page was stale.
+    pub async fn fetch_all_collection_games(
+        &self,
+        profile_id: i64,
+        collection_id: i64,
+        fresh: bool,
+    ) -> Result<CollectionGames, ButlerdError> {
+        let mut games = Vec::new();
+        let mut stale = false;
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let page = self
+                .fetch_collection_games(
+                    profile_id,
+                    collection_id,
+                    PAGE_LIMIT,
+                    cursor.as_deref(),
+                    fresh,
+                )
+                .await?;
+            games.extend(page.items);
+            stale |= page.stale;
+            match next_cursor(page.next_cursor, cursor.as_deref()) {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        Ok(CollectionGames { games, stale })
+    }
+
+    /// The collections: butler's cache first, and from itch.io when the
+    /// cache is stale or empty (`stale: true`), as itch's own app does.
+    pub async fn collections(&self, profile_id: i64) -> Result<Vec<Collection>, ButlerdError> {
+        let cached = self.fetch_all_collections(profile_id, false).await?;
+        if !cached.stale {
+            return Ok(cached.collections);
+        }
+        Ok(self
+            .fetch_all_collections(profile_id, true)
+            .await?
+            .collections)
+    }
+
+    /// A collection's games: butler's cache first, then from itch.io when
+    /// it is stale; `fresh` goes to itch.io straight away (a Refresh).
+    pub async fn collection_games(
+        &self,
+        profile_id: i64,
+        collection_id: i64,
+        fresh: bool,
+    ) -> Result<Vec<CollectionGame>, ButlerdError> {
+        if !fresh {
+            let cached = self
+                .fetch_all_collection_games(profile_id, collection_id, false)
+                .await?;
+            if !cached.stale {
+                return Ok(cached.games);
+            }
+        }
+        Ok(self
+            .fetch_all_collection_games(profile_id, collection_id, true)
+            .await?
+            .games)
+    }
+
     // -- Install ------------------------------------------------------------
 
     /// `Install.GetUploads {gameId, profileId}`.
@@ -1321,6 +1476,38 @@ pub struct OwnedKeysPage {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnedKeys {
     pub keys: Vec<DownloadKey>,
+    pub stale: bool,
+}
+
+/// One page of `Fetch.ProfileCollections`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectionsPage {
+    pub items: Vec<Collection>,
+    pub next_cursor: Option<String>,
+    pub stale: bool,
+}
+
+/// Every collection ([`Client::fetch_all_collections`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Collections {
+    pub collections: Vec<Collection>,
+    pub stale: bool,
+}
+
+/// One page of `Fetch.Collection.Games`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CollectionGamesPage {
+    pub items: Vec<CollectionGame>,
+    pub next_cursor: Option<String>,
+    pub stale: bool,
+}
+
+/// Every game of a collection ([`Client::fetch_all_collection_games`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CollectionGames {
+    pub games: Vec<CollectionGame>,
     pub stale: bool,
 }
 
@@ -1926,6 +2113,93 @@ mod tests {
         let caves = client.fetch_all_caves(Some(10)).await.unwrap();
         assert_eq!(caves.len(), 1);
         assert_eq!(caves[0].id, "cave-1");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stale_collections_are_fetched_again_fresh_and_paged() {
+        let (client, server) = connected(|mut conn| async move {
+            // The cache: stale and empty.
+            let request = conn.expect("Fetch.ProfileCollections").await;
+            assert_eq!(request["params"]["profileId"], 3);
+            assert_eq!(request["params"]["fresh"], false);
+            conn.reply(&request, json!({"items": [], "stale": true}))
+                .await;
+            // Fresh, two pages.
+            let request = conn.expect("Fetch.ProfileCollections").await;
+            assert_eq!(request["params"]["fresh"], true);
+            assert!(request["params"].get("cursor").is_none());
+            conn.reply(
+                &request,
+                json!({"items":[{"id":1,"title":"A","gamesCount":2}],"nextCursor":"p2"}),
+            )
+            .await;
+            let request = conn.expect("Fetch.ProfileCollections").await;
+            assert_eq!(request["params"]["cursor"], "p2");
+            assert_eq!(request["params"]["fresh"], true);
+            conn.reply(&request, json!({"items":[{"id":2,"title":"B"}]}))
+                .await;
+        })
+        .await;
+        let collections = client.collections(3).await.unwrap();
+        let ids: Vec<i64> = collections.iter().map(|c| c.id).collect();
+        assert_eq!(ids, [1, 2]);
+        assert_eq!(collections[0].games_count, 2);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn collection_games_use_the_cache_unless_stale_or_asked_fresh() {
+        let (client, server) = connected(|mut conn| async move {
+            // A current cache: one call, not fresh.
+            let request = conn.expect("Fetch.Collection.Games").await;
+            let params = &request["params"];
+            assert_eq!(
+                (
+                    &params["profileId"],
+                    &params["collectionId"],
+                    &params["fresh"]
+                ),
+                (&json!(3), &json!(77), &json!(false))
+            );
+            assert_eq!(params["limit"], PAGE_LIMIT);
+            conn.reply(
+                &request,
+                json!({"items":[{"collectionId":77,"gameId":5,"position":1,
+                    "game":{"id":5,"title":"Frog"}}],"nextCursor":"c2"}),
+            )
+            .await;
+            let request = conn.expect("Fetch.Collection.Games").await;
+            assert_eq!(request["params"]["cursor"], "c2");
+            conn.reply(&request, json!({"items":[{"gameId":6}],"nextCursor":""}))
+                .await;
+            // A stale cache: then fresh.
+            let request = conn.expect("Fetch.Collection.Games").await;
+            assert_eq!(request["params"]["fresh"], false);
+            conn.reply(&request, json!({"items":[], "stale": true}))
+                .await;
+            let request = conn.expect("Fetch.Collection.Games").await;
+            assert_eq!(request["params"]["fresh"], true);
+            conn.reply(&request, json!({"items":[{"gameId":7}]})).await;
+            // Asked fresh: straight to itch.io.
+            let request = conn.expect("Fetch.Collection.Games").await;
+            assert_eq!(request["params"]["fresh"], true);
+            conn.reply(&request, json!({"items":[{"gameId":8}]})).await;
+        })
+        .await;
+        let ids = |games: Vec<CollectionGame>| games.iter().map(|g| g.game_id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(client.collection_games(3, 77, false).await.unwrap()),
+            [5, 6]
+        );
+        assert_eq!(
+            ids(client.collection_games(3, 77, false).await.unwrap()),
+            [7]
+        );
+        assert_eq!(
+            ids(client.collection_games(3, 77, true).await.unwrap()),
+            [8]
+        );
         server.await.unwrap();
     }
 

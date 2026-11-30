@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use super::{ensure_library_idle, err, AppState};
-use crate::stores_service::itch::ItchLoginError;
+use crate::stores_service::itch::{ItchCollectionsError, ItchLoginError};
 use crate::stores_service::{JobCtx, StoreBackend};
 
 /// Emitted with the full `StoreStatus[]` whenever a store's status changes.
@@ -135,6 +135,61 @@ pub struct ItchHiddenCounts {
     pub macos_only: u32,
     /// Pages that aren't games (assets, soundtracks, comics, …).
     pub not_game: u32,
+}
+
+/// Whether GRID can show the user's itch.io collections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItchCollectionsState {
+    Ok,
+    /// Signed in through the browser: itch.io shows collections to an
+    /// API-key sign-in only.
+    NeedsApiKey,
+    /// Not signed in, or the login needs signing in again.
+    NotConnected,
+}
+
+/// `itch_collections`' answer: the collections in itch.io's order (empty
+/// unless `state` is `ok`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCollections {
+    pub state: ItchCollectionsState,
+    pub collections: Vec<ItchCollection>,
+}
+
+/// One itch.io collection (itch.io gives it no cover).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCollection {
+    pub id: i64,
+    pub title: String,
+    /// itch.io's count of every page in it, hidden ones too.
+    pub games_count: i64,
+}
+
+/// `itch_collection_games`' answer: the downloadable games in itch.io's
+/// order, and how many pages the library's hide rules left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCollectionGames {
+    pub collection_id: i64,
+    pub games: Vec<ItchCollectionGame>,
+    pub hidden: u32,
+}
+
+/// One game of a collection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItchCollectionGame {
+    /// The game as the library shows it (`itch:<id>`, installed state
+    /// filled in).
+    pub game: StoreGame,
+    /// The owned list has a download key for it, or it is installed.
+    pub owned: bool,
+    /// No price.
+    pub free: bool,
+    /// Owned or free: `store_install` takes it. A paid game the user
+    /// doesn't own is `false` ("Buy on itch.io", `store_url`).
+    pub installable: bool,
+    /// The game's itch.io page.
+    pub store_url: String,
 }
 
 /// Where Steam's Web API key stands. Step 0's status only says `None`;
@@ -1164,6 +1219,33 @@ pub async fn itch_login_api_key(
         StoreBackend::check_updates(itch, app);
     }
     result
+}
+
+// --- itch.io collections (an API-key sign-in only) -----------------------------
+
+/// The user's itch.io collections, or why GRID can't show them
+/// (`not_connected`, `needs_api_key`: itch.io shows collections only to an
+/// API-key sign-in). The error is `{code, message}`
+/// ([`ItchCollectionsError`]), GRID's own words.
+#[tauri::command]
+pub async fn itch_collections(
+    state: State<'_, AppState>,
+) -> Result<ItchCollections, ItchCollectionsError> {
+    let itch = state.stores.itch.clone();
+    itch.collections().await
+}
+
+/// One collection's downloadable games (`fresh`: from itch.io, not
+/// butler's cache), each flagged owned / free / installable. The error is
+/// `{code, message}` ([`ItchCollectionsError`]).
+#[tauri::command]
+pub async fn itch_collection_games(
+    state: State<'_, AppState>,
+    collection_id: i64,
+    fresh: bool,
+) -> Result<ItchCollectionGames, ItchCollectionsError> {
+    let itch = state.stores.itch.clone();
+    itch.collection_games(collection_id, fresh).await
 }
 
 // --- Steam (Settings › Stores › Steam, and Steam's own links) ----------------

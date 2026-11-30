@@ -47,9 +47,24 @@
 //                                          {numFoundItems, numImportedItems}.
 //                                          A legacyMarketPath is ignored.
 //   Fetch.ProfileOwnedKeys {profileId, limit, cursor}   paged, nextCursor
+//   Fetch.ProfileCollections {profileId, limit, cursor, fresh}
+//                                          fixtures-itch "collections"
+//                                          (gamesCount from gameIds), paged
+//   Fetch.Collection.Games {profileId, collectionId, limit, cursor, fresh}
+//                                          {collectionId, gameId, game,
+//                                          position, blurb}, paged. Both are
+//                                          butler's cache: without fresh they
+//                                          answer {items: [], stale: true}
+//                                          until a fresh call in this run
+//                                          filled them; both refuse an OAuth
+//                                          login (API error 403 "invalid
+//                                          scope": itch.io gives third-party
+//                                          apps no collection:view)
 //   Fetch.Caves {limit, cursor, filters{gameId}}
 //   Install.GetUploads {gameId}            uploads for this OS, the rest in
-//                                          incompatibleUploads
+//                                          incompatibleUploads; a paid game
+//                                          (minPrice > 0) with no owned key is
+//                                          API error 403
 //   Install.Queue {game?, upload, build?, installLocationId | caveId, reason}
 //   Install.Perform {id, stagingFolder}    TaskStarted, Progress…, TaskSucceeded,
 //                                          the result, then one Log notification
@@ -249,11 +264,29 @@ export class Butler {
     return p;
   }
   cave(id) { return this.state.caves.find((c) => c.id === id); }
+  /**
+   * A collections call's profile: an API-key login only (itch.io gives a
+   * third-party OAuth token no collection:view scope, so it refuses).
+   */
+  needCollectionsProfile(id, apiPath) {
+    const p = this.needProfile(id);
+    if (p.oauth) throw apiError(403, apiPath, ["invalid scope"]);
+    return p;
+  }
+  /**
+   * butler's SQLite cache, in memory for this run: `false` (answer stale)
+   * until a `fresh` call filled `name`.
+   */
+  fromCache(name, fresh) {
+    this.cached ??= new Set();
+    if (fresh) this.cached.add(name);
+    return this.cached.has(name);
+  }
 
-  /** Saves the fixture user as the profile behind `apiKey`. */
-  login(apiKey) {
+  /** Saves the fixture user as the profile behind `apiKey` (`oauth`: a browser sign-in's token). */
+  login(apiKey, oauth = false) {
     const user = this.user();
-    const profile = { id: user.id, user, apiKey, lastConnected: new Date().toISOString() };
+    const profile = { id: user.id, user, apiKey, oauth, lastConnected: new Date().toISOString() };
     this.state.profiles = this.state.profiles.filter((p) => p.id !== user.id).concat(profile);
     this.save();
     return { profile: this.formatProfile(profile) };
@@ -297,7 +330,7 @@ export class Butler {
       if (p.code !== GOOD_CODE || !p.codeVerifier || p.redirectUri !== REDIRECT_URI || p.clientId !== CLIENT_ID) {
           throw apiError(400, "/oauth/token", ["invalid grant"]);
         }
-        return { cookie: {}, ...this.login(FAKE_TOKEN) };
+        return { cookie: {}, ...this.login(FAKE_TOKEN, true) };
       case "Profile.Forget": {
         const before = this.state.profiles.length;
         this.state.profiles = this.state.profiles.filter((x) => x.id !== Number(p.profileId));
@@ -330,6 +363,23 @@ export class Butler {
         const all = this.fx.ownedKeys.map((k) => ({ ...wire(k), game: this.game(k.gameId) }));
         return page(all, p.limit, p.cursor);
       }
+      case "Fetch.ProfileCollections": {
+        this.needCollectionsProfile(p.profileId, "/profile/collections");
+        if (!this.fromCache("collections", p.fresh)) return { items: [], stale: true };
+        const all = (this.fx.collections ?? []).map((c) => ({ ...wire(c), gamesCount: (c.gameIds ?? []).length }));
+        for (const c of all) delete c.gameIds;
+        return page(all, p.limit, p.cursor);
+      }
+      case "Fetch.Collection.Games": {
+        const collection = (this.fx.collections ?? []).find((c) => c.id === Number(p.collectionId));
+        this.needCollectionsProfile(p.profileId, `/collections/${p.collectionId}/collection-games`);
+        if (!collection) throw apiError(404, `/collections/${p.collectionId}/collection-games`, ["invalid collection"]);
+        if (!this.fromCache(`collection-${collection.id}`, p.fresh)) return { items: [], stale: true };
+        const items = (collection.gameIds ?? [])
+          .map((id, i) => ({ collectionId: collection.id, gameId: id, game: this.game(id), position: i + 1, blurb: "" }))
+          .filter((item) => item.game);
+        return page(items, p.limit, p.cursor);
+      }
       case "Fetch.Caves": {
         let caves = this.state.caves.map((c) => ({ ...c }));
         const gameId = p.filters?.gameId;
@@ -340,6 +390,9 @@ export class Butler {
       case "Install.GetUploads": {
         const game = this.game(p.gameId);
         if (!game) throw apiError(404, `/games/${p.gameId}/uploads`, ["invalid game"]);
+        // A paid game without a download key: itch.io refuses its files.
+        const keyed = this.fx.ownedKeys.some((k) => k.gameId === game.id);
+        if ((game.minPrice ?? 0) > 0 && !keyed) throw apiError(403, `/games/${p.gameId}/uploads`, ["you must own this game"]);
         const uploads = wire(this.fx.uploads[String(game.id)] ?? []);
         const ok = (u) => Boolean(u.platforms?.[this.platform]);
         return { game, uploads: uploads.filter(ok), incompatibleUploads: uploads.filter((u) => !ok(u)) };

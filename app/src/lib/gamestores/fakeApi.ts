@@ -13,6 +13,9 @@ import type {
   DownloadKind,
   DriveStoreGame,
   InstallerInspection,
+  ItchCollectionGames,
+  ItchCollections,
+  ItchCollectionsCode,
   ItchLoginCode,
   JobFailure,
   JobPhase,
@@ -90,6 +93,7 @@ export const FAKE_ITCH_UPLOADS: Record<string, FakeUpload[]> = {
   ],
   '48105': [{ id: '710501', file: 'Glasswing-Windows.zip', platform: 'windows', version: '2.0.3', gb: 1.6 }],
   '48106': [{ id: '710601', file: 'SaltmarshRadio_Setup.exe', platform: 'windows', version: '1.3', gb: 0.7, setup: true, nosilent: true }],
+  '48201': [{ id: '720101', file: 'pebble-post-linux.zip', platform: 'linux', version: '0.3', gb: 0.09 }],
   '48107': [
     { id: '710701', file: 'hollow-bell-linux.zip', platform: 'linux', version: '3.1', gb: 0.31 },
     { id: '710702', file: 'HollowBell-Setup.exe', platform: 'windows', version: '3.1', gb: 0.33, setup: true },
@@ -209,6 +213,42 @@ const ITCH_SEEDS: Seed[] = [
   { source: 'itch', id: '48106', title: 'Saltmarsh Radio', hue: 'hsl(48 40% 34%)', dl: 0.7, disk: 1.1, platforms: ['windows'], developer: 'Tidal FM', year: '2020', genres: ['Narrative'] },
   { source: 'itch', id: '48107', title: 'Hollow Bell', hue: 'hsl(265 30% 34%)', dl: 0.31, disk: 0.45, platforms: ['linux', 'windows'], developer: 'Belfry', year: '2022', genres: ['Horror'] },
 ];
+
+/**
+ * itch.io collection games the owned list doesn't have: Pebble Post (free,
+ * one Linux build) and Lighthouse Static (paid, not owned: "Buy on itch.io").
+ */
+const ITCH_COLLECTION_SEEDS: Seed[] = [
+  { source: 'itch', id: '48201', title: 'Pebble Post', hue: 'hsl(140 30% 34%)', dl: 0.09, disk: 0.12, platforms: ['linux', 'windows'], developer: 'Small Stones', year: '2024', genres: ['Puzzle'] },
+  { source: 'itch', id: '48202', title: 'Lighthouse Static', hue: 'hsl(220 35% 30%)', dl: 0.8, disk: 1.2, platforms: ['windows'], developer: 'Night Keeper', year: '2025', genres: ['Horror'] },
+];
+/** A collection game: its key, and its price in cents (0 = free). */
+type FakeCollectionItem = { key: string; price: number };
+/**
+ * The fake's itch.io collections (an API-key sign-in only). "Cozy picks"
+ * holds an installed owned game, an owned game to install, a free game, a
+ * paid game the user doesn't own, and two pages GRID hides (an HTML5 game and
+ * a soundtrack); "Someday" holds the paid game and an owned one.
+ */
+export const FAKE_ITCH_COLLECTIONS: { id: number; title: string; items: FakeCollectionItem[]; hidden: number }[] = [
+  {
+    id: 5101,
+    title: 'Cozy picks',
+    items: [
+      { key: 'itch:48101', price: 499 },
+      { key: 'itch:48201', price: 0 },
+      { key: 'itch:48104', price: 0 },
+      { key: 'itch:48202', price: 999 },
+    ],
+    hidden: 2,
+  },
+  { id: 5102, title: 'Someday', items: [{ key: 'itch:48202', price: 999 }, { key: 'itch:48107', price: 300 }], hidden: 0 },
+];
+
+/** A refused itch.io collections command (`{code, message}`, an `ItchCollectionsError`). */
+function itchCollectionsRefusal(code: ItchCollectionsCode, message: string): Error & { code: ItchCollectionsCode } {
+  return Object.assign(new Error(message), { code });
+}
 
 const STEAM_SEEDS: Seed[] = [
   { source: 'steam', id: '9100001', title: 'Moonlit Ferry', hue: 'hsl(235 35% 30%)', installed: true, origin: 'steam', dl: 0, disk: 9.1, platforms: [], developer: 'Tideglass', year: '2024' },
@@ -558,6 +598,8 @@ export const FAKE_TIMED_OUT = 'Not installed · Steam didn’t start the downloa
 export class FakeStores {
   statuses: Record<FakeSource, StoreStatus> = { gog: baseStatus('gog'), epic: baseEpicStatus(), amazon: baseAmazonStatus(), steam: baseSteamStatus(), itch: baseItchStatus() };
   games: StoreGame[] = [...SEEDS.map(game), ...EPIC_SEEDS.map(game), ...AMAZON_SEEDS.map(game), ...STEAM_SEEDS.map(game), ...ITCH_SEEDS.map(game)];
+  /** itch.io collection games the owned list doesn't have (one joins `games` when it installs). */
+  itchCollectionExtras: StoreGame[] = ITCH_COLLECTION_SEEDS.map(game);
   /** The next itch.io browser sign-in's and pasted key's outcomes. */
   nextItchLogin: FakeItchLogin = 'ok';
   nextItchKey: FakeItchKey = 'ok';
@@ -984,7 +1026,7 @@ export class FakeStores {
   /** Answers one `invoke`; `NOT_HANDLED` for a command that isn't a store command. */
   handle(cmd: string, args: Record<string, unknown>): unknown {
     const key = typeof args.key === 'string' ? args.key : '';
-    const g = this.games.find((x) => x.key === key) ?? null;
+    const g = this.games.find((x) => x.key === key) ?? this.itchCollectionExtras.find((x) => x.key === key) ?? null;
     const source: FakeSource = sourceOf(args, g);
     const status = this.statuses[source];
     switch (cmd) {
@@ -1037,6 +1079,10 @@ export class FakeStores {
         return null;
       case 'itch_login_api_key':
         return this.itchKey(String(args.key ?? ''));
+      case 'itch_collections':
+        return this.itchCollections();
+      case 'itch_collection_games':
+        return this.itchCollectionGames(Number(args.collectionId));
       case 'store_disconnect':
         if (source === 'steam' && status.steam) {
           // GRID forgets the SteamID64 and the key; Steam's games leave the Library.
@@ -1083,7 +1129,14 @@ export class FakeStores {
         return this.installOptions(g);
       case 'store_install': {
         const req = args.request as StoreInstallRequest;
-        const target = this.games.find((x) => x.key === req.key);
+        let target = this.games.find((x) => x.key === req.key);
+        if (!target) {
+          // A free itch.io collection game installs without a key; a paid one the user doesn't own can't.
+          const extra = this.itchCollectionExtras.find((x) => x.key === req.key);
+          if (extra && !this.itchInstallable(extra.key)) throw new Error(`Buy ${extra.title} on itch.io first, then install it here.`);
+          if (extra) this.games.push(extra);
+          target = extra;
+        }
         if (!target) throw new Error('No such game');
         target.installed_platform = req.platform;
         const queued = this.queue('store_install', target);
@@ -1374,6 +1427,46 @@ export class FakeStores {
     this.itchBefore = null;
     this.emit('store-login', { source: 'itch', outcome: 'cancelled', username: '', error: '', code: 'cancelled', via: 'browser' });
     this.changed();
+  }
+
+  /** Why itch.io's collections can't show (`null` when they can): signed out, or signed in through the browser. */
+  private itchCollectionsGate(): 'not_connected' | 'needs_api_key' | null {
+    const status = this.statuses.itch;
+    if (status.connection !== 'connected') return 'not_connected';
+    return status.itch?.signed_in_with === 'api_key' ? null : 'needs_api_key';
+  }
+
+  /** Whether a collection game installs: owned (an itch.io game the fake lists, or installed) or free. */
+  private itchInstallable(key: string): boolean {
+    if (this.games.some((x) => x.key === key)) return true;
+    return FAKE_ITCH_COLLECTIONS.some((c) => c.items.some((i) => i.key === key && i.price === 0));
+  }
+
+  /** `itch_collections`: the collections after an API-key sign-in, else why not. */
+  private itchCollections(): ItchCollections {
+    const gate = this.itchCollectionsGate();
+    if (gate) return { state: gate, collections: [] };
+    return {
+      state: 'ok',
+      collections: FAKE_ITCH_COLLECTIONS.map((c) => ({ id: c.id, title: c.title, games_count: c.items.length + c.hidden })),
+    };
+  }
+
+  /** `itch_collection_games`: one collection's games, flagged owned / free / installable. */
+  private itchCollectionGames(id: number): ItchCollectionGames {
+    const gate = this.itchCollectionsGate();
+    if (gate === 'not_connected') throw itchCollectionsRefusal('not_connected', 'Sign in to itch.io first.');
+    if (gate === 'needs_api_key') throw itchCollectionsRefusal('needs_api_key', 'itch.io shows your collections to GRID only when you sign in with an API key.');
+    const c = FAKE_ITCH_COLLECTIONS.find((x) => x.id === id);
+    if (!c) throw itchCollectionsRefusal('other', 'itch.io couldn’t load this collection. Try again later.');
+    const games = c.items.flatMap((item) => {
+      const owned = this.games.find((x) => x.key === item.key);
+      const g = owned ?? this.itchCollectionExtras.find((x) => x.key === item.key);
+      if (!g) return [];
+      const free = item.price === 0;
+      return [{ game: { ...g }, owned: Boolean(owned), free, installable: Boolean(owned) || free, store_url: `https://fake-dev.itch.io/${g.store_id}` }];
+    });
+    return { collection_id: c.id, games, hidden: c.hidden };
   }
 
   /** `itch_login_api_key`: butler installs first when missing, then itch.io answers with `nextItchKey`. */
