@@ -4,4 +4,24 @@
 .tit-wait h1 { margin: 0 0 .8rem; font-size: 1.9rem; color: var(--text-h); }
 .tit-wait p { margin: 0 auto .7rem; max-width: 38rem; color: var(--text); font-size: 1.1rem; line-height: 1.45; }
 .tit-wait p.note { color: var(--text-muted); font-size: 1rem; }
+/* Collections (2026-11-29): the Collections row and its nested collections, the
+   overview tiles, the Free / Not owned tags. */
+.ri.tit-colrow { gap: .35rem; padding-left: 1.2rem; }
+.ri.tit-colrow .chev { display: inline-flex; width: 1rem; color: var(--text-muted); transition: transform 150ms ease; }
+.ri.tit-colrow .chev.open { transform: rotate(90deg); }
+.ri.tit-colrow .holds { color: var(--text-muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ri.tit-colrow .n.warn, .ri .n.warn { color: var(--warning-text); font-weight: 700; }
+.ri.tit-colsub { padding-left: 3.6rem; font-size: .98rem; }
+.tit-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.4rem; }
+.tit-tile { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; padding: .8rem .8rem 1rem; border-radius: 1rem; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-align: left; font: inherit; font-size: 1rem; }
+.tit-tile b { color: var(--text-h); font-size: 1.2rem; }
+.tit-tile.f { outline: .2rem solid var(--focus); outline-offset: .2rem; transform: scale(1.03); }
+.tit-tile.sk { min-height: 10rem; background: var(--field); }
+.tit-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; width: 100%; height: 6rem; margin-bottom: .3rem; border-radius: .6rem; overflow: hidden; background: var(--field); }
+.tit-strip i { display: block; }
+.tit-strip.none { grid-template-columns: 1fr; place-items: center; }
+.tag.tfree { top: .6rem; left: .6rem; background: var(--success); color: #fff; }
+.tag.tnot { top: .6rem; left: .6rem; background: rgba(12,12,18,.9); color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.45); }
+.cv.tit-un .cv-art { filter: saturate(.55); }
+@media (prefers-reduced-motion: reduce) { .ri.tit-colrow .chev { transition: none; } .tit-tile.f { transform: none; } }
 .tit-wait .tit-spin { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--text-h); font-weight: 600; }

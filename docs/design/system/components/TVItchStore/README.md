@@ -11,6 +11,34 @@ Keyboard stands in for a controller: arrows, Enter = A, Esc = B, M = Menu (Start
 - **Sign in:** set itch.io to Not connected, open its page, press Start (**Sign in with itch.io**). On the waiting screen, **Prototype: finish in the browser** ends it with the chosen result.
 - **API key:** on the itch.io page, A on **Use an API key instead**, A on **API key** (the on-screen keyboard; a physical keyboard types straight in, Enter is Done), then Start (**Connect**). The page's **Prototype: next key** row cycles accepted / not accepted / can't reach itch.io.
 - **Install:** Paper Fox Run, Hollow Bell (pick the Windows build to see the setup note), Glasswing, Saltmarsh Radio (fails in Downloads: no silent mode).
+- **Collections:** Down from itch.io › Available to **Collections** (the overview shows on focus); A opens and closes the collections under it, Right goes into the tiles. The collections are ItchStore's (Cozy picks, Game jam gems, Play later, Sound kits, Wishlist). In a collection, **LT** (Z on a keyboard) shows or hides games you don't own. **Menu › Prototype only** adds **Show: Library › itch.io › Collections** and **Show: an itch.io collections state…** (normal, loading collections, no collections, signed in with the browser, collections can't load, this collection is loading, this collection can't load).
+
+## Collections
+
+The ItchStore card's Collections for a controller (designed 2026-11-29). Words are ItchStore's unless listed here. Source: the "Collections" part of `tvitch.js` and `tvitch.css`.
+
+**Rail**
+- In the itch.io folder: **Installed**, **Available**, **Collections**, then the collections nested under Collections (indented one more step, alphabetical, each with its count). Collections shows only while itch.io is connected.
+- The Collections row has a chevron. Focus on it shows the overview (as focus on any rail row shows its view). **A** opens or closes the nested list (hint "Close" / "Open"); **Right** goes into the overview. Open / closed is remembered with the folders (`grid.railClosed`, id `itch:collections`, shared with the desktop).
+- Closed while a collection is open: the row wears the selected fill and reads "Collections · Wishlist"; B / Left into the rail lands on it and keeps the collection on screen.
+- Loading: a spinner in place of the count; can't load: "!"; browser sign-in: no chevron, no count, no nested rows (A then goes into the note, like Right).
+- Counts follow the LT switch, as on the desktop.
+
+**Overview**
+- Header "itch.io · Collections", "5 collections · updated 5 min ago", **Refresh** (a header button).
+- Tiles (A opens): cover strip, title, "4 games · 2 you don't own · 3 not shown". Opening a tile opens the nested list and puts focus in that collection's grid.
+- States, as panels with a button: **Collections need an API key** · "You signed in to itch.io in the browser, and itch.io shares collections only with an API key. Switch to an API key to see your collections here; you type it with the on-screen keyboard. Your games and installs stay as they are." · **Use an API key** (opens the itch.io API key page). **No collections yet** · "Collections are lists of games you make on itch.io, on any device. Make one there and it shows here after a refresh." · **Refresh**. **Couldn't load your collections** · "GRID couldn't reach itch.io. Check the connection and try again." · **Retry**. Loading: "Loading your itch.io collections…" with blank tiles.
+
+**A collection**
+- Header "Cozy picks · itch.io collection", the count line (switch off: "4 games you can install · updated 5 min ago"; on: "6 games · 2 you don't own · updated 5 min ago"); chips **3 not shown**, Search (while searching); **Refresh**; chip **LT Games you don't own: Hidden** / **Shown**; chip **Y Search**.
+- Hints: A (the cover's action), Y Search, **LT Show games you don't own** / **LT Hide games you don't own**, Menu. Pressing LT also shows the card "Showing games you don't own" / "Hiding games you don't own". Off by default; one switch for every collection.
+- Covers: installed and owned games as in the itch.io library (A Details, X Play / Install…). Free: **FREE** tag, X Install…. Not owned: **NOT OWNED** tag, desaturated cover, **A Buy on itch.io** (no X): card "Opening Lumen Drift on itch.io in the browser… · It opens over TV mode." No game page for a game you don't own.
+- States: "Loading Cozy picks…" with blank covers; **No games here you can install** · "Wishlist has 3 games you don't own. Press LT to show them and buy on itch.io." · **Show games you don't own**; **Play later is empty** · "Add games to it on itch.io, on any device. They show here after a refresh." · Refresh; **No games in Sound kits** · "It holds 5 items that aren't games GRID can install, like tools or assets."; **Couldn't load Cozy picks** · Retry. LT and Y do nothing (and aren't hinted) on the overview, an empty collection, or while loading / failed.
+- Game page of a free game not installed: adds "Free on itch.io · installs without buying it".
+
+**Switching to an API key**
+- **Use an API key** opens the existing **itch.io API key** page (on-screen keyboard, Connect with Start). The itch.io page in Settings › Game stores also gains a **Use an API key** row ("Collections need an API key. Your games and installs stay as they are.") while signed in with the browser.
+- Accepted: the key page closes, back where the person was (on Collections, now listing the collections); card "itch.io now uses your API key · Your collections show in the Library." with **Show**. Nothing mentions desktop mode.
 
 ## Library
 
@@ -76,6 +104,12 @@ After Sign in with itch.io (unless the port is busy):
 - [ ] Game page: build lines, no Verify, no Backup, backup line, Build fact
 - [ ] Cards: Opening itch.io in the browser…, sign-in cancelled, Connected / Signed in, games found, port busy, error cards with Try again, key not accepted, disconnected
 - [ ] Welcome: itch.io row opens the itch.io page
+- [ ] Collections rail: row under Available (connected only), chevron, A opens / closes, Right into the overview, nested alphabetical rows with counts, closed holding a collection, loading spinner, can't load !, browser sign-in (no chevron / count / rows)
+- [ ] Collections overview: header, Refresh, tiles; loading, no collections, browser sign-in note with Use an API key, can't load with Retry
+- [ ] Collection: header chips (N not shown, LT Games you don't own: Hidden / Shown, Y Search), LT hint and card, counts following LT
+- [ ] Collection covers: installed, owned, FREE, NOT OWNED with A Buy on itch.io and its card
+- [ ] Collection states: loading, only games you don't own, empty, only non-games, can't load, no search match
+- [ ] Use an API key: the API key page; the itch.io page's Use an API key row; "itch.io now uses your API key" card; back on Collections
 
 ## Decisions made by the designer — confirm with the user
 
@@ -84,3 +118,10 @@ After Sign in with itch.io (unless the port is busy):
 3. **The mouse-and-keyboard note** is said once, plainly, on the waiting screen, with the API key as the controller-only way in.
 4. **A setup program with no silent mode fails in TV mode without Retry** (only Delete setup program, Dismiss, Open): retrying can't succeed, and TV never opens a setup window (TVStores decision 24). It doesn't mention desktop mode.
 5. **The masked API key shows its last four characters** after typing, like Steam's Web API key.
+
+Collections (2026-11-29; beyond the user's decisions, and ItchStore's decisions 13–22 apply):
+
+6. **LT is the "show games you don't own" switch**, with a header chip that says Hidden / Shown (the "LT Sort: …" chip pattern) and a hint that names the next action. Store views don't use LT for anything else, and LT reaches it from anywhere in the view, so the person never has to move focus to a header control.
+7. **The Collections row both shows a view and folds**: focus shows the overview (every rail row shows its view on focus), A folds, Right enters. A closed list holding the open collection doesn't switch the view on focus.
+8. **A on a game you don't own opens its itch.io page in the browser over TV mode** (no game page); the hint says "Buy on itch.io".
+9. **After an accepted key from the Collections note, focus returns to Collections**, which now lists the collections.

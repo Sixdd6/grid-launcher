@@ -333,6 +333,242 @@ document.addEventListener('change', function (e) {
 var itOrigProto = stApplyProto;
 stApplyProto = function (sid, v) { itOrigProto(sid, v); if (sid === 'itch') { IT.phase = null; IT.err = null; IT.keyErr = null; if (v === 'off') stS('itch').tool = 'missing'; } };
 
+/* ==== itch.io Collections (designed 2026-11-29).
+   - The itch.io rail group gets a third row, **Collections**, under Installed and
+     Available. Its chevron folds the person's collections, nested under it (one row
+     each, alphabetical, like RomM's platforms). The fold is remembered with the
+     groups' folds (`grid.railClosed`, id `itch:collections`); never seen, it is open.
+   - Collections opens an overview of the collections (title, games count, a strip of
+     the first covers: collections have no image of their own). A collection opens its
+     games in the Library grid, as Available does.
+   - The toolbar gets **Show games you don't own**, only in a collection. Off (the
+     default): games you can install (owned, or free). On: paid games you don't own
+     show too, with **Buy on itch.io**. One switch for every collection, remembered.
+   - Collections need an itch.io API key: with a browser sign-in the row has no nested
+     collections and the overview says why, with **Use an API key**.
+   - Tools, assets, books, browser games and other-system pages are counted in the
+     "N not shown" chip, as in Available. ==== */
+/* Games that are only in collections: free ones you can install without owning them,
+   and paid ones you don't own (`unowned`). `extra` keeps them out of Installed and
+   Available until a free one is installed. */
+[
+  { id: 'x1', t: 'Pebble Post', c: 'hsl(140 30% 34%)', free: true, size: .09, disk: .14, dev: 'Small Stamp', year: 2024, genre: 'Puzzle',
+    ups: [{ n: 'pebble-post-linux.zip', os: 'linux', ver: '1.0', size: .09 }] },
+  { id: 'x2', t: 'Lumen Drift', c: 'hsl(220 40% 36%)', unowned: true, size: .8, disk: 1.1, dev: 'Glow Works', year: 2025, genre: 'Action', ups: [] },
+  { id: 'x4', t: 'Quiet Orchard', c: 'hsl(80 30% 32%)', unowned: true, size: .5, disk: .7, dev: 'Applecart', year: 2023, genre: 'Farming', ups: [] },
+  { id: 'x5', t: 'Two Moons Jam', c: 'hsl(300 25% 34%)', free: true, size: .05, disk: .07, dev: 'Jam Crew', year: 2024, genre: 'Arcade',
+    ups: [{ n: 'TwoMoons-win.zip', os: 'windows', ver: 'jam', size: .05 }] },
+  { id: 'x6', t: 'Lighthouse 48', c: 'hsl(190 35% 30%)', free: true, size: .12, disk: .16, dev: 'Keepers', year: 2023, genre: 'Narrative',
+    ups: [{ n: 'lighthouse48-linux.tar.gz', os: 'linux', ver: '1.1', size: .12 }, { n: 'lighthouse48-win.zip', os: 'windows', ver: '1.1', size: .13 }] },
+  { id: 'x7', t: 'Copper Tide', c: 'hsl(25 45% 34%)', unowned: true, size: .6, disk: .9, dev: 'Harbour', year: 2024, genre: 'Strategy', ups: [] },
+  { id: 'x8', t: 'Velvet Static', c: 'hsl(340 35% 34%)', unowned: true, size: 1.2, disk: 1.7, dev: 'Late Show', year: 2025, genre: 'Horror', ups: [] },
+  { id: 'x9', t: 'Snowline', c: 'hsl(205 20% 42%)', unowned: true, size: .4, disk: .55, dev: 'Peak Six', year: 2022, genre: 'Adventure', ups: [] }
+].forEach(function (g) { g.s = 'itch'; g.extra = true; g.inst = false; g.builds = g.ups.map(function (u) { return u.os; }).filter(function (o, i, a) { return a.indexOf(o) === i; }); ST.games.push(g); });
+/* Installed and Available hold the games you own (and free ones you installed). */
+stOf = function (sid) { return ST.games.filter(function (g) { return g.s === sid && (!g.extra || g.inst); }); };
+/* The collections, as itch.io lists them: the games in each, and what GRID hides
+   (`hidden`: tools, assets, books, browser games, other-system pages). */
+var IT_COLS = [
+  { id: 'c1', t: 'Cozy picks', items: ['i1', 'i4', 'x1', 'x2', 'i3', 'x4'], hidden: 3 },
+  { id: 'c2', t: 'Game jam gems', items: ['x5', 'x6', 'i5', 'x7'], hidden: 2 },
+  { id: 'c3', t: 'Wishlist', items: ['x2', 'x8', 'x9'], hidden: 0 },
+  { id: 'c4', t: 'Sound kits', items: [], hidden: 5 },
+  { id: 'c5', t: 'Play later', items: [], hidden: 0 }
+].sort(function (a, b) { return a.t.localeCompare(b.t); });
+/* list: '' (loaded) | 'loading' | 'none' (no collections) | 'fail'
+   one: '' | 'loading' | 'fail' (the open collection)
+   unowned: the toolbar switch (one for all collections; the app remembers it) */
+IT.col = { list: '', one: '', unowned: false };
+ST_BASE.stores.itch.via = 'key'; stS('itch').via = 'key';
+var IT_FOLD = 'itch:collections';
+function itCol(id) { return IT_COLS.filter(function (c) { return c.id === id; })[0]; }
+function itColsOn() { return stS('itch').conn === 'ok'; }
+function itColsKey() { return stS('itch').via === 'key'; }
+function itColAll(c) { return c.items.map(stG); }
+function itColShown(c) { return itColAll(c).filter(function (g) { return IT.col.unowned || !g.unowned; }); }
+function itColUnowned(c) { return itColAll(c).filter(function (g) { return g.unowned; }).length; }
+function itColView() {
+  var f = S.libFilter || ''; if (f === 'st:itch:cols') return { all: true };
+  var m = /^st:itch:col:(\w+)$/.exec(f); return m ? { c: itCol(m[1]) } : null;
+}
+
+/* ---- the rail: Collections under Available, collections nested under it ---- */
+var itOrigRail = stRailHTML;
+stRailHTML = function (sv) {
+  var h = itOrigRail(sv), at = h.indexOf('data-key="st:itch:avail"');
+  if (at < 0 || !itColsOn()) return h;
+  var end = h.indexOf('</button>', at) + 9, cv = itColView(), open = !rfIsClosed(IT_FOLD), key = itColsKey(), L = IT.col.list;
+  var nested = key && !L && open, holds = cv && cv.c && !open;
+  var cnt = !key ? '' : L === 'loading' ? '<span class="g-rail-count st-wait" aria-label="Loading"><span class="st-spin"></span></span>'
+    : L === 'fail' ? '<span class="g-rail-count st-warn" aria-label="Couldn’t load">!</span>' : '<span class="g-rail-count">' + (L === 'none' ? 0 : IT_COLS.length) + '</span>';
+  var sel = cv && cv.all;
+  var row = '<div class="g-rail-item st-row it-colrow' + (sel ? ' active' : '') + (holds ? ' holds' : '') + '" data-key="st:itch:cols"' + (sel ? ' aria-current="page"' : '') + (holds ? ' title="Showing Collections › ' + esc(cv.c.t) + '"' : '') + '>' +
+    (key && !L ? '<button class="it-colchev" data-it-colfold aria-expanded="' + open + '" aria-label="' + (open ? 'Hide' : 'Show') + ' your collections"><span data-icon="chevronRight" data-size="12"></span></button>' : '<span class="it-colchev" aria-hidden="true"></span>') +
+    '<button class="it-colbtn"><span class="g-rail-label">Collections</span>' + cnt + '</button></div>';
+  if (nested) row += IT_COLS.map(function (c) {
+    var k = 'st:itch:col:' + c.id, on = cv && cv.c && cv.c.id === c.id;
+    return '<button class="g-rail-item st-row it-colsub' + (on ? ' active' : '') + '" data-key="' + k + '"' + (on ? ' aria-current="page"' : '') + '><span class="g-rail-label">' + esc(c.t) + '</span><span class="g-rail-count">' + itColShown(c).length + '</span></button>';
+  }).join('');
+  return h.slice(0, end) + row + h.slice(end);
+};
+/* A selection that can't show any more falls back: to Collections, or to Installed. */
+function itColFix() {
+  var cv = itColView(); if (!cv) return;
+  if (!itColsOn()) { S.libFilter = 'st:itch:inst'; return; }
+  if (cv.c && (!itColsKey() || IT.col.list)) S.libFilter = 'st:itch:cols';
+  if (!cv.c && !cv.all) S.libFilter = 'st:itch:cols';
+}
+
+/* ---- the overview and a collection's games ---- */
+var IT_NOTSHOWN = 'Browser games (HTML5, Flash), games only for other systems, and tools, assets and books don’t show. GRID lists only games it can install.';
+function itColProto(which) {
+  var o = which === 'list' ? [['', 'normal'], ['loading', 'loading collections'], ['none', 'no collections'], ['browser', 'signed in with the browser'], ['fail', 'collections can’t load']]
+    : [['', 'normal'], ['loading', 'loading this collection'], ['fail', 'this collection can’t load']];
+  var cur = which === 'list' ? (itColsKey() ? IT.col.list : 'browser') : IT.col.one;
+  return itSel('Prototype', o, cur, 'data-it-colproto="' + which + '"');
+}
+function itColTile(c) {
+  var all = itColAll(c), shown = itColShown(c), un = itColUnowned(c);
+  var strip = all.slice(0, 4).map(function (g) { return '<i style="background:' + g.c + '"></i>'; }).join('');
+  var line = stPlural(shown.length, 'game') + (!IT.col.unowned && un ? ' · ' + un + ' you don’t own' : '') + (c.hidden ? ' · ' + c.hidden + ' not shown' : '');
+  return '<button class="it-tile" data-it-opencol="' + c.id + '"><span class="it-strip' + (strip ? '' : ' none') + '">' + (strip || stMark(stS('itch'), 'lg')) + '</span>' +
+    '<b>' + esc(c.t) + '</b><span class="note">' + line + '</span></button>';
+}
+function itSkel(n) { var sk = ''; for (var i = 0; i < n; i++) sk += '<div class="g-card st-skel" aria-hidden="true"><div class="g-cover"></div><span class="g-label">&nbsp;</span></div>'; return sk; }
+function itUnownedSwitch(show) {
+  var bar = document.querySelector('[data-view=library] .g-toolbar'); if (!bar) return;
+  var el = bar.querySelector('.it-unowned'); if (el) el.remove();
+  if (!show) return;
+  var q = bar.querySelector('.g-search');
+  q.insertAdjacentHTML('afterend', '<label class="check it-unowned" title="Paid games in this collection that you don’t own. They can’t install; Buy on itch.io opens their page."><input type="checkbox" data-it-unowned' + (IT.col.unowned ? ' checked' : '') + '> Show games you don’t own</label>');
+}
+function itRenderCols(cv) {
+  var s = stS('itch'), g = $('lib-grid'), chips = $('lib-chips'), mk = stMark(s, 'lg');
+  chips.hidden = false; g.className = 'grid'; g.style.setProperty('--card-w', S.cardW + 'px');
+  var sel = document.querySelector('[data-view=library] [data-bk-select]'); if (sel) sel.hidden = true;
+  if (cv.all) {
+    var L = itColsKey() ? IT.col.list : 'browser';
+    $('lib-title').innerHTML = 'itch.io <span class="st-sub">· Collections</span>';
+    $('lib-count').textContent = L === 'loading' ? 'Your collections · loading' : L === '' ? stPlural(IT_COLS.length, 'collection') + ' · updated ' + s.refreshed : L === 'none' ? 'No collections · updated ' + s.refreshed : 'Your collections on itch.io';
+    chips.innerHTML = (L === '' || L === 'none' ? '<button class="small-btn" data-it-colretry>Refresh</button>' : '') + itColProto('list');
+    if (L === 'browser') { g.innerHTML = stState({ icon: mk, h: 'Collections need an API key', p: 'You signed in to itch.io in your browser, and itch.io shares collections only with an API key. Switch to an API key to see your collections here. Your games and installs stay as they are.', acts: '<button class="g-btn" data-it-usekey>Use an API key</button>' }); return; }
+    if (L === 'loading') { g.innerHTML = '<p class="st-loading-line" style="grid-column:1/-1"><span class="st-spin"></span>Loading your itch.io collections…</p><div class="it-tiles">' + [0, 1, 2].map(function () { return '<div class="it-tile st-skel" aria-hidden="true"></div>'; }).join('') + '</div>'; return; }
+    if (L === 'none') { g.innerHTML = stState({ icon: mk, h: 'No collections yet', p: 'Collections are lists of games you make on itch.io. Make one there and it shows here after a refresh.', acts: '<button class="g-btn" data-it-colretry>Refresh</button><button class="g-btn secondary" data-toast="Opens itch.io/my-collections in your browser">Open itch.io</button>' }); return; }
+    if (L === 'fail') { g.innerHTML = stState({ tone: 'err', icon: mk, h: 'Couldn’t load your collections', p: 'GRID couldn’t reach itch.io. Check your connection and try again.', acts: '<button class="g-btn" data-it-colretry>Retry</button>' }); return; }
+    g.innerHTML = '<div class="it-tiles">' + IT_COLS.map(itColTile).join('') + '</div>';
+    gIcons(g); return;
+  }
+  var c = cv.c, all = itColAll(c), shown = itColShown(c), un = itColUnowned(c), one = IT.col.one;
+  var list = shown.filter(stMatch);
+  itUnownedSwitch(true);
+  $('lib-title').innerHTML = esc(c.t) + ' <span class="st-sub">· itch.io collection</span>';
+  $('lib-count').textContent = one === 'loading' ? 'Loading…' : one === 'fail' ? 'An itch.io collection'
+    : IT.col.unowned ? stPlural(shown.length, 'game') + (un ? ' · ' + un + ' you don’t own' : '') + ' · updated ' + s.refreshed
+    : stPlural(shown.length, 'game') + ' you can install · updated ' + s.refreshed;
+  chips.innerHTML = (c.hidden && !one ? '<span class="g-chip-outline" title="' + IT_NOTSHOWN + '">' + c.hidden + ' not shown</span>' : '') +
+    (!one ? '<button class="small-btn" data-it-colretry>Refresh</button>' : '') + itColProto('one');
+  if (one === 'loading') { g.innerHTML = '<p class="st-loading-line" style="grid-column:1/-1"><span class="st-spin"></span>Loading ' + esc(c.t) + '…</p>' + itSkel(6); return; }
+  if (one === 'fail') { g.innerHTML = stState({ tone: 'err', icon: stMark(s, 'lg'), h: 'Couldn’t load ' + esc(c.t), p: 'GRID couldn’t reach itch.io. Check your connection and try again.', acts: '<button class="g-btn" data-it-colretry>Retry</button>' }); return; }
+  if (!all.length) {
+    g.innerHTML = c.hidden ? stState({ icon: stMark(s, 'lg'), h: 'No games in ' + esc(c.t), p: 'It holds ' + stPlural(c.hidden, 'item') + ' that aren’t games GRID can install, like tools or assets.' })
+      : stState({ icon: stMark(s, 'lg'), h: esc(c.t) + ' is empty', p: 'Add games to it on itch.io. They show here after a refresh.', acts: '<button class="g-btn secondary" data-it-colretry>Refresh</button>' });
+    return;
+  }
+  if (!shown.length) {
+    g.innerHTML = stState({ icon: stMark(s, 'lg'), h: 'No games here you can install', p: esc(c.t) + ' has ' + stPlural(un, 'game') + ' you don’t own. Turn on Show games you don’t own to see ' + (un === 1 ? 'it' : 'them') + ' and buy on itch.io.', acts: '<button class="g-btn" data-it-showun>Show games you don’t own</button>' });
+    return;
+  }
+  if (!list.length) { g.innerHTML = '<p class="g-panel empty">No games in ' + esc(c.t) + ' match “' + esc(S.q.library.trim()) + '”</p>'; return; }
+  stGrid(list, false);
+}
+var itOrigView2 = stRenderView;
+stRenderView = function (sv) {
+  var cv = sv.s.id === 'itch' && itColView();
+  if (cv) { itRenderCols(cv); return; }
+  itOrigView2(sv);
+};
+var itOrigLib = renderLibrary;
+renderLibrary = function () { itColFix(); itUnownedSwitch(false); itOrigLib(); };
+
+/* ---- cards: Free, Not owned, Buy on itch.io ---- */
+var itOrigPrimary = stPrimary;
+stPrimary = function (g) { if (g.unowned) return ['Buy on itch.io', 'buy']; return itOrigPrimary(g); };
+var itOrigCard3 = stCard;
+stCard = function (g, mixed) {
+  var h = itOrigCard3(g, mixed); if (g.s !== 'itch' || !itColView()) return h;
+  var tag = g.unowned ? '<span class="g-tag it-not">NOT OWNED</span>' : g.free && !g.inst && !stJob(g) ? '<span class="g-tag it-free">FREE</span>' : '';
+  if (g.unowned) h = h.replace('class="g-card', 'class="g-card it-unowned-card').replace(/<button class="g-round" data-st-act="details"[^>]*><\/button>/, '');
+  if (!tag) return h;
+  if (h.indexOf('g-tag-stack">') >= 0) return h.replace('g-tag-stack">', 'g-tag-stack">' + tag);
+  return h.replace('<span>' + esc(g.t) + '</span></div>', '<span>' + esc(g.t) + '</span></div><div class="g-tag-stack">' + tag + '</div>');
+};
+/* Details for a free game you don't own: one more line. */
+var itOrigDet2 = stRenderDetails;
+stRenderDetails = function () {
+  itOrigDet2();
+  var g = S.stDetail; if (!g || !g.free || g.inst) return;
+  var first = $('d-left').querySelector('.g-meta-line'); if (first) first.insertAdjacentHTML('beforebegin', '<p class="g-meta-line">Free on itch.io · installs without buying it</p>');
+};
+
+/* ---- the card in Settings: switch a browser sign-in to an API key ---- */
+var itOrigCard4 = itCard;
+itCard = function (s) {
+  var h = itOrigCard4(s);
+  if (s.conn !== 'ok') return h;
+  if (IT.phase === 'key' || IT.phase === 'keybusy') {
+    var form = itSignInHTML(s).replace('<button class="g-btn secondary" data-it="browser"', '<button class="g-btn secondary" data-it="cancel"').replace('>Sign in with itch.io instead</button>', '>Cancel</button>')
+      .replace('<h4>itch.io API key</h4>', '<h4>itch.io API key</h4><p class="help">With an API key, GRID can show your itch.io collections. Your games and installs stay as they are.</p>');
+    h = h.replace('<dl class="kv">', form + '<dl class="kv">');
+  }
+  if (s.via !== 'key' && !IT.phase) h = h.replace(' · butler keeps the login in GRID’s data folder</dd>', ' · butler keeps the login in GRID’s data folder <button class="small-btn" data-it="key">Use an API key</button></dd>');
+  return h;
+};
+stStoreCard = function (s) { return s.id === 'itch' ? itCard(s) : itOrigCard(s); };
+/* An API key replacing a browser sign-in says so, and offers the collections. */
+var itOrigConnected = itConnected;
+itConnected = function (via) {
+  var s = stS('itch'), was = s.conn;
+  if (was !== 'ok') return itOrigConnected(via);
+  var tj = itToolJob(); if (tj) ST.jobs.splice(ST.jobs.indexOf(tj), 1);
+  s.via = via; IT.phase = null; IT.err = null; IT.keyErr = null; IT.key = ''; IT.col.list = '';
+  stToast('itch.io now uses your API key', '', ['Show collections', function () { S.view = 'library'; S.libFilter = 'st:itch:cols'; if (rfIsClosed('itch')) rfSet('itch', false); renderAll(); }]);
+  renderAll();
+};
+
+/* ---- events ---- */
+document.addEventListener('click', function (e) {
+  var t = e.target, b;
+  if (!t.closest) return;
+  if ((b = t.closest('[data-it-colfold]'))) { e.stopPropagation(); rfSet(IT_FOLD, !rfIsClosed(IT_FOLD)); renderLibrary(); return; }
+  var row = t.closest('.it-colrow');
+  if (row) { e.stopPropagation(); if (rfIsClosed(IT_FOLD) && itColsKey() && !IT.col.list) rfSet(IT_FOLD, false); S.view = 'library'; S.libFilter = 'st:itch:cols'; renderAll(); return; }
+  if ((b = t.closest('[data-it-opencol]'))) { e.stopPropagation(); rfSet(IT_FOLD, false); IT.col.one = ''; S.libFilter = 'st:itch:col:' + b.getAttribute('data-it-opencol'); renderLibrary(); return; }
+  if (t.closest('[data-it-colretry]')) {
+    e.stopPropagation(); var cv = itColView(), all = cv && cv.all;
+    if (all) IT.col.list = 'loading'; else IT.col.one = 'loading';
+    renderLibrary();
+    setTimeout(function () { if (all) IT.col.list = ''; else IT.col.one = ''; stS('itch').refreshed = 'just now'; renderLibrary(); }, 1400);
+    return;
+  }
+  if (t.closest('[data-it-showun]')) { e.stopPropagation(); IT.col.unowned = true; renderLibrary(); return; }
+  if (t.closest('[data-it-usekey]')) { e.stopPropagation(); IT.phase = 'key'; IT.err = null; IT.keyErr = null; IT.flash = true; S.view = 'settings'; S.setPane = 'stores'; renderAll(); var k = document.querySelectorAll('#it-key'); if (k.length) k[k.length - 1].focus(); return; }
+  var card = t.closest('.it-unowned-card');
+  if (card) {
+    e.stopPropagation();
+    if (t.closest('[data-st-act="buy"]')) stToast('Opens ' + stG(card.getAttribute('data-sgame')).t + ' on itch.io in your browser');
+  }
+}, true);
+document.addEventListener('change', function (e) {
+  var t = e.target; if (!t.hasAttribute) return;
+  if (t.hasAttribute('data-it-unowned')) { IT.col.unowned = t.checked; renderLibrary(); var c = document.querySelector('[data-it-unowned]'); if (c) c.focus(); return; }
+  var w = t.getAttribute('data-it-colproto'); if (!w) return;
+  e.stopImmediatePropagation();
+  var s = stS('itch');
+  if (w === 'list') { if (t.value === 'browser') s.via = 'browser'; else { s.via = 'key'; IT.col.list = t.value; } }
+  else IT.col.one = t.value;
+  renderLibrary();
+}, true);
+
 function itBoot() {
   rmBoot();
   /* Opens on Library › itch.io › Available, with a Moss Lantern update finished and a
