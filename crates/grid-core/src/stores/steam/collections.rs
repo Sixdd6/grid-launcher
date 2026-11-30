@@ -129,6 +129,10 @@ pub struct SteamCollection {
     /// collection), Steam's order for a handmade one, name order for a
     /// dynamic one.
     pub appids: Vec<u32>,
+    /// Members GRID doesn't list here: non-Steam shortcuts, apps that
+    /// aren't games GRID has, and hidden games (a dynamic one counts the
+    /// hidden games its filters match). Always 0 for Hidden.
+    pub not_shown: u32,
 }
 
 /// Every collection GRID shows, in its order, and the hidden games.
@@ -399,25 +403,38 @@ pub fn assemble(
     let mut middle = Vec::new();
     for c in raw {
         let kind = kind_of(c);
-        let appids: Vec<u32> = match (kind, &c.filter) {
+        let (appids, not_shown): (Vec<u32>, u32) = match (kind, &c.filter) {
             (SteamCollectionKind::Hidden, _) => continue,
             (SteamCollectionKind::Dynamic, Some(spec)) => {
                 if !supported(spec, played_known) {
                     continue;
                 }
-                let mut hits: Vec<&GameFacts> = games
+                let (mut hits, hid): (Vec<&GameFacts>, Vec<&GameFacts>) = games
                     .iter()
-                    .filter(|g| !hidden_set.contains(&g.appid) && matches(spec, g))
-                    .collect();
+                    .filter(|g| matches(spec, g))
+                    .partition(|g| !hidden_set.contains(&g.appid));
                 hits.sort_by_cached_key(|g| (g.name.to_lowercase(), g.appid));
-                hits.into_iter().map(|g| g.appid).collect()
+                (
+                    hits.into_iter().map(|g| g.appid).collect(),
+                    hid.len() as u32,
+                )
             }
-            _ => c
-                .members
-                .iter()
-                .copied()
-                .filter(|id| by_id.contains_key(id) && !hidden_set.contains(id))
-                .collect(),
+            _ => {
+                let mut seen = HashSet::new();
+                let members: Vec<u32> = c
+                    .members
+                    .iter()
+                    .copied()
+                    .filter(|id| seen.insert(*id))
+                    .collect();
+                let listed: Vec<u32> = members
+                    .iter()
+                    .copied()
+                    .filter(|id| by_id.contains_key(id) && !hidden_set.contains(id))
+                    .collect();
+                let not_shown = (members.len() - listed.len()) as u32;
+                (listed, not_shown)
+            }
         };
         let collection = SteamCollection {
             id: c.id.clone(),
@@ -428,6 +445,7 @@ pub fn assemble(
             },
             kind,
             appids,
+            not_shown,
         };
         if kind == SteamCollectionKind::Favorites {
             favorites = Some(collection);
@@ -447,6 +465,7 @@ pub fn assemble(
             name: HIDDEN_NAME.to_string(),
             kind: SteamCollectionKind::Hidden,
             appids: hidden.clone(),
+            not_shown: 0,
         });
     }
     SteamCollections {
@@ -569,6 +588,17 @@ mod tests {
                 ("Mine", SteamCollectionKind::Handmade, vec![20]),
                 ("Hidden games", SteamCollectionKind::Hidden, vec![10]),
             ]
+        );
+        // The members GRID leaves out are counted: Installed's hidden Alpha;
+        // Mine's hidden Alpha and app 777, which GRID doesn't have.
+        let not_shown: Vec<(&str, u32)> = out
+            .collections
+            .iter()
+            .map(|c| (c.name.as_str(), c.not_shown))
+            .collect();
+        assert_eq!(
+            not_shown,
+            vec![("Installed", 1), ("Mine", 2), ("Hidden games", 0)]
         );
     }
 

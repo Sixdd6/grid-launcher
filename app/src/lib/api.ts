@@ -1559,6 +1559,12 @@ export type StoreCollection = {
   kind: StoreCollectionKind;
   /** GRID's game keys (`steam:<appid>`, `gog:<id>`): Steam's order for a handmade collection, title order otherwise. */
   game_keys: string[];
+  /**
+   * Members GRID doesn't list here ("N not shown"): non-Steam shortcuts, apps
+   * or products that aren't games GRID has, hidden games. `0` for Hidden
+   * games (absent from an older backend: read as 0).
+   */
+  not_shown: number;
 };
 /**
  * Why `storeCollections` refused (the promise rejects with `{code, message}`;
@@ -2203,6 +2209,8 @@ export const api = {
    * `StoreCollectionsError`.
    */
   storeCollections: (source: CollectionsSource) => invoke<StoreCollections>('store_collections', { source }),
+  /** Opens where a store's collections are made and hidden games unhidden: Steam's Library, or the GOG.com library in the browser. */
+  storeOpenLibrary: (source: CollectionsSource) => invoke<void>('store_open_library', { source }),
   /** itch.io: the user's collections, or why GRID can't show them (`needs_api_key` after a browser sign-in). Rejects with an `ItchCollectionsError`. */
   itchCollections: () => invoke<ItchCollections>('itch_collections'),
   /** itch.io: one collection's downloadable games (`fresh`: from itch.io, not butler's cache). Rejects with an `ItchCollectionsError`. */

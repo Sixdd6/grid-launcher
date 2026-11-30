@@ -951,6 +951,17 @@ impl SteamStore {
         Ok(())
     }
 
+    /// Opens Steam's Library (Collections' and Hidden games' Open Steam).
+    pub fn open_library(&self) -> Result<(), String> {
+        let client = self
+            .api
+            .find_client()
+            .ok_or_else(|| STEAM_NOT_INSTALLED.to_string())?;
+        self.api
+            .open(&client, SteamLink::Library)
+            .map_err(|e| format!("Couldn\u{2019}t open Steam: {e}"))
+    }
+
     /// A game's title: its row's, the store's, the owned list's, the
     /// manifest's, else the app id.
     fn title_of(&self, appid: u32, manifest: Option<&ManifestState>) -> String {
@@ -1726,6 +1737,7 @@ fn collections_ipc(found: &SteamCollections) -> StoreCollections {
                     SteamCollectionKind::Hidden => StoreCollectionKind::Hidden,
                 },
                 game_keys: steam_keys(&c.appids),
+                not_shown: c.not_shown,
             })
             .collect(),
         hidden_keys: steam_keys(&found.hidden),
