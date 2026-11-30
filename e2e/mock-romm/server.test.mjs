@@ -1149,3 +1149,58 @@ test("a save held by a sync channel refuses delete and replace with RomM's 409",
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// --- collections ---------------------------------------------------------
+
+test("GET /api/collections sends own and others' handmade collections, covers derived", async () => {
+  await withServer(async ({ url }) => {
+    const body = await fetch(`${url}/api/collections`, { headers: authHeader() }).then((r) => r.json());
+    assert.deepEqual(
+      body.map((c) => [c.id, c.user_id, c.is_public, c.is_favorite]),
+      [
+        [1, 1, false, true],
+        [2, 1, false, false],
+        [3, 2, true, false],
+        // Another user's private collection: RomM never sends it, the mock
+        // does so GRID's filter is exercised.
+        [4, 2, false, false],
+      ],
+    );
+    const coop = body.find((c) => c.id === 2);
+    assert.equal(coop.rom_count, 3);
+    assert.equal(coop.is_smart, false);
+    assert.equal(coop.is_virtual, false);
+    assert.equal(coop.path_cover_small, null);
+    // Rom 102 and 201 have covers; the order follows rom_ids.
+    assert.deepEqual(coop.path_covers_small, [
+      "/assets/romm/resources/roms/101/cover/small.png",
+      "/assets/romm/resources/roms/102/cover/small.png",
+      "/assets/romm/resources/roms/201/cover/small.png",
+    ]);
+  });
+});
+
+test("GET /api/collections/smart sends the smart collection with its summary", async () => {
+  await withServer(async ({ url }) => {
+    const body = await fetch(`${url}/api/collections/smart`, { headers: authHeader() }).then((r) => r.json());
+    assert.equal(body.length, 1);
+    assert.equal(body[0].is_smart, true);
+    assert.equal(body[0].rom_count, 3);
+    assert.match(body[0].filter_summary, /Super Nintendo/);
+  });
+});
+
+test("GET /api/roms narrows by collection_id and smart_collection_id", async () => {
+  await withServer(async ({ url }) => {
+    const ids = async (query) =>
+      (await fetch(`${url}/api/roms?limit=200&offset=0&${query}`, { headers: authHeader() }).then((r) => r.json())).items
+        .map((i) => i.id)
+        .sort((a, b) => a - b);
+    assert.deepEqual(await ids("collection_id=2"), [101, 102, 201]);
+    assert.deepEqual(await ids("collection_id=3"), [201, 301]);
+    assert.deepEqual(await ids("smart_collection_id=1"), [101, 102, 103]);
+    // Ids are per kind: smart 1 is not handmade 1.
+    assert.deepEqual(await ids("collection_id=1"), [101]);
+    assert.deepEqual(await ids("collection_id=99"), []);
+  });
+});

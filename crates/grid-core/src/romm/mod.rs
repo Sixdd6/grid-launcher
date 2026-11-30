@@ -1,10 +1,12 @@
 pub mod achievements;
 mod cloud;
+pub mod collections;
 pub mod discover;
 mod error;
 mod play_sessions;
 pub use achievements::{AchievementsView, RaUsernameSync};
 pub use cloud::is_sync_channel_lock;
+pub use collections::{CollectionKind, RommCollection, RommCollections};
 pub use error::RommError;
 pub use play_sessions::{play_sessions_body, IngestResult, IngestStatus, PlaySessionEntry};
 
@@ -572,6 +574,41 @@ const PAGE_SIZE: usize = 200;
 /// against a small home server.
 const PAGE_CONCURRENCY: usize = 4;
 
+/// The one query pair that narrows an `/api/roms` listing: `platform_ids`,
+/// `collection_id` or `smart_collection_id`.
+pub(crate) type RomsFilter = (&'static str, String);
+
+fn platform_filter(platform_id: i64) -> RomsFilter {
+    ("platform_ids", platform_id.to_string())
+}
+
+/// The query of one `/api/roms` listing page. Turns off every side payload
+/// GRID does not read: the char index and filter values (as the Python
+/// client did) and the rom id index — all three default to `true`
+/// server-side, and the id index is the full ordered id list of the result,
+/// rebuilt on every page. `with_total` only where the caller needs the
+/// count; `with_files` (sent only when true) only for backup planning.
+fn games_page_query(
+    filter: &RomsFilter,
+    offset: usize,
+    with_total: bool,
+    with_files: bool,
+) -> Vec<(&'static str, String)> {
+    let mut query = vec![
+        (filter.0, filter.1.clone()),
+        ("limit", PAGE_SIZE.to_string()),
+        ("offset", offset.to_string()),
+        ("with_char_index", "false".to_string()),
+        ("with_filter_values", "false".to_string()),
+        ("with_rom_id_index", "false".to_string()),
+        ("with_total", with_total.to_string()),
+    ];
+    if with_files {
+        query.push(("with_files", "true".to_string()));
+    }
+    query
+}
+
 impl RommClient {
     pub async fn platforms(&self) -> Result<Vec<Platform>, RommError> {
         let all: Vec<Platform> = self.get_json("/api/platforms", &[]).await?;
@@ -591,7 +628,8 @@ impl RommClient {
     /// platform grew meanwhile), it carries on one page at a time until a
     /// short page.
     pub async fn games(&self, platform_id: i64) -> Result<Vec<GameSummary>, RommError> {
-        self.games_listing(platform_id, false).await
+        self.games_listing(&platform_filter(platform_id), false)
+            .await
     }
 
     /// [`Self::games`] with each game's file entries (`with_files=true`), so
@@ -599,15 +637,29 @@ impl RommClient {
     /// asks for it: the file lists make every page heavier, and the Server
     /// grid does not read them.
     pub async fn games_with_files(&self, platform_id: i64) -> Result<Vec<GameSummary>, RommError> {
-        self.games_listing(platform_id, true).await
+        self.games_listing(&platform_filter(platform_id), true)
+            .await
     }
 
+    /// A collection's games: `/api/roms` narrowed by `collection_id`
+    /// (handmade) or `smart_collection_id` (smart), paged and mapped exactly
+    /// like [`Self::games`], so the UI treats them like a platform's games.
+    pub async fn collection_games(
+        &self,
+        kind: CollectionKind,
+        id: i64,
+    ) -> Result<Vec<GameSummary>, RommError> {
+        self.games_listing(&collections::games_filter(kind, id), false)
+            .await
+    }
+
+    /// Pages through `/api/roms` narrowed by `filter` (see [`Self::games`]).
     async fn games_listing(
         &self,
-        platform_id: i64,
+        filter: &RomsFilter,
         with_files: bool,
     ) -> Result<Vec<GameSummary>, RommError> {
-        let first = self.games_page(platform_id, 0, true, with_files).await?;
+        let first = self.games_page(filter, 0, true, with_files).await?;
         let mut last_len = first.items.len();
         let mut out = self.summaries(first.items);
         let mut offset = PAGE_SIZE;
@@ -617,7 +669,7 @@ impl RommClient {
         if let Some(total) = first.total.filter(|&t| t > PAGE_SIZE) {
             let pages: Vec<Paged<RawGameSummary>> =
                 futures_util::stream::iter((PAGE_SIZE..total).step_by(PAGE_SIZE))
-                    .map(|off| self.games_page(platform_id, off, false, with_files))
+                    .map(|off| self.games_page(filter, off, false, with_files))
                     .buffered(PAGE_CONCURRENCY)
                     .try_collect()
                     .await?;
@@ -628,9 +680,7 @@ impl RommClient {
             }
         }
         while last_len == PAGE_SIZE {
-            let page = self
-                .games_page(platform_id, offset, false, with_files)
-                .await?;
+            let page = self.games_page(filter, offset, false, with_files).await?;
             last_len = page.items.len();
             out.extend(self.summaries(page.items));
             offset += PAGE_SIZE;
@@ -638,31 +688,16 @@ impl RommClient {
         Ok(out)
     }
 
-    /// One `/api/roms` page of a platform. Turns off every side payload GRID
-    /// does not read: the char index and filter values (as the Python client
-    /// did) and the rom id index — all three default to `true` server-side,
-    /// and the id index is the full ordered id list of the platform, rebuilt
-    /// on every page. `with_total` only where the caller needs the count;
-    /// `with_files` (sent only when true) only for backup planning.
+    /// One `/api/roms` page of a platform or a collection
+    /// ([`games_page_query`]).
     async fn games_page(
         &self,
-        platform_id: i64,
+        filter: &RomsFilter,
         offset: usize,
         with_total: bool,
         with_files: bool,
     ) -> Result<Paged<RawGameSummary>, RommError> {
-        let mut query = vec![
-            ("platform_ids", platform_id.to_string()),
-            ("limit", PAGE_SIZE.to_string()),
-            ("offset", offset.to_string()),
-            ("with_char_index", "false".to_string()),
-            ("with_filter_values", "false".to_string()),
-            ("with_rom_id_index", "false".to_string()),
-            ("with_total", with_total.to_string()),
-        ];
-        if with_files {
-            query.push(("with_files", "true".to_string()));
-        }
+        let query = games_page_query(filter, offset, with_total, with_files);
         self.get_json("/api/roms", &query).await
     }
 

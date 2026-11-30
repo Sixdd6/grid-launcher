@@ -1287,3 +1287,38 @@ Built from the RommStorefront and TVRommStorefront cards' "RomM › Emulators" a
   loads or failed; a single-system folder names the server's platform for its slug
   ("Sony PlayStation 2"), a `multi` folder the profile's systems; the catalog-copy line
   names the entry the build registers as (the profile's full name plus " (server)").
+
+## RomM collections backend contract (built 2026-11-30)
+
+User decisions: show the signed-in user's handmade and smart collections and other
+users' public ones; never virtual collections. Order: own first (Favourites, then by
+name), then others' public (by name). The UI is built separately against this contract.
+
+- **`romm_collections`** → `RommCollections { state: "ok" | "not_connected", own:
+  RommCollection[], public: RommCollection[] }`. Without a live client it resolves
+  `not_connected` with empty lists (it does not reject). A server error rejects with the
+  client's secret-free error text, like `list_games`.
+- **`RommCollection`** = `{ id, kind: "handmade" | "smart", name, description, rom_count,
+  owner, is_public, is_favorite, filter_summary, covers }`. Ids are unique per kind only:
+  key on kind + id. `description` and `filter_summary` are `""` when absent;
+  `filter_summary` is always `""` for handmade, `is_favorite` always false for smart.
+- **`covers`**: 0–4 absolute URLs on the connected server's host (resolved and
+  host-filtered by `images::urls::server_resolver`). The owner's custom cover alone when
+  set, else the first games' covers (`path_covers_small`, the large one where a small is
+  missing). The UI loads each through `ensure_image` (the `Image` component), which
+  fetches with the session's Authorization header and caches; no URL carries a token.
+- **`romm_collection_games { kind, id }`** → `GameSummary[]`, the exact list `list_games`
+  gives a platform view (`/api/roms` with `collection_id` / `smart_collection_id`, same
+  paging and mapping). Merge installed rows with `platformGames` against all installed
+  RomM rows (a collection spans platforms). Rejects "not connected" without a client.
+- **Filtering.** RomM's lists already return "the caller's and other users' public"
+  collections; GRID re-checks (own = `user_id` equals `/api/users/me`'s `id`, else
+  `is_public`) and drops anything `is_virtual`. `/api/collections/virtual` is never
+  requested. A 404 on `/api/collections/smart` (an older server) gives no smart ones.
+- **Reload.** Nothing is cached in the backend; the UI calls `romm_collections` again on
+  `romm-changed`, as it does for `list_platforms`.
+- **Dev mock and e2e.** `devMock.ts` answers both commands once
+  `__gridFake.romm('connected')`. `e2e/fixtures/collections.json` gives the mock RomM own
+  Favourites and Couch co-op (handmade), Super Nintendo picks (smart), friend's public
+  Arcade night, friend's private stash (sent by the mock, must stay hidden) and a virtual
+  Platformer (served only at `/api/collections/virtual`, must never be requested).

@@ -194,6 +194,38 @@ export type GameSummary = {
   largest_file_bytes: number | null;
 };
 
+/** `grid_core::romm::CollectionKind`. Ids are unique per kind only: key a
+ *  collection on kind + id. */
+export type RommCollectionKind = 'handmade' | 'smart';
+/** `grid_core::romm::RommCollection`: one RomM collection. */
+export type RommCollection = {
+  id: number;
+  kind: RommCollectionKind;
+  name: string;
+  /** `''` when the server has none. */
+  description: string;
+  rom_count: number;
+  /** The owner's username. */
+  owner: string;
+  is_public: boolean;
+  /** RomM's Favourites (handmade only). */
+  is_favorite: boolean;
+  /** A smart collection's rule summary; `''` for handmade. */
+  filter_summary: string;
+  /** 0–4 cover URLs on the server's host (resolved, host-filtered). The
+   *  custom cover alone when the owner set one, else the first games'
+   *  covers. Load each through `ensure_image` (the `Image` component). */
+  covers: string[];
+};
+/** `romm_collections`: `own` is the signed-in user's (Favourites first, then
+ *  by name), `public` is other users' public ones (by name). Never virtual
+ *  collections. Both empty when `state` is `not_connected`. */
+export type RommCollections = {
+  state: 'ok' | 'not_connected';
+  own: RommCollection[];
+  public: RommCollection[];
+};
+
 /** `discover_feed`: Server › Discover's two lists, already filtered and
  *  sorted by the backend (`grid_core::romm::discover`). */
 export type DiscoverFeed = {
@@ -1712,6 +1744,14 @@ export const api = {
     invoke<boolean>('locate_ps3_firmware', { emulator, path }),
   listPlatforms: () => invoke<Platform[]>('list_platforms'),
   listGames: (platformId: number) => invoke<GameSummary[]>('list_games', { platformId }),
+  /** The Library's RomM collections (own, then others' public). Resolves
+   *  `state: 'not_connected'` with empty lists when RomM is not live; ask
+   *  again on `romm-changed`. */
+  rommCollections: () => invoke<RommCollections>('romm_collections'),
+  /** One collection's games, the same list `listGames` gives a platform.
+   *  Rejects "not connected" like `listGames`. */
+  rommCollectionGames: (kind: RommCollectionKind, id: number) =>
+    invoke<GameSummary[]>('romm_collection_games', { kind, id }),
   getRomDetail: (romId: number) => invoke<RomDetail>('get_rom_detail', { romId }),
   /** Server › Discover's New releases and Recently added. */
   discoverFeed: () => invoke<DiscoverFeed>('discover_feed'),

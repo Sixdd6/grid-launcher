@@ -116,6 +116,36 @@ pub fn romm_disconnect(state: State<'_, AppState>, app: AppHandle) -> Result<Rom
     Ok(status_of(&state))
 }
 
+/// The Library's RomM collections: the signed-in user's handmade and smart
+/// collections (Favourites first, then by name) and other users' public
+/// ones (by name). Never virtual collections. Without a live client the
+/// answer is `state: "not_connected"` with both lists empty; the UI asks
+/// again on `romm-changed`. A server error rejects with the client's
+/// secret-free error text, like `list_games`.
+#[tauri::command]
+pub async fn romm_collections(
+    state: State<'_, AppState>,
+) -> Result<grid_core::romm::RommCollections, String> {
+    let Some(client) = state.session.client() else {
+        return Ok(grid_core::romm::RommCollections::not_connected());
+    };
+    client.collections().await.map_err(err)
+}
+
+/// One collection's games, in the same shape `list_games` gives a platform
+/// view (the UI merges installed rows the same way). `kind` is `handmade`
+/// or `smart`; ids are unique per kind only. Rejects "not connected"
+/// without a live client, like `list_games`.
+#[tauri::command]
+pub async fn romm_collection_games(
+    state: State<'_, AppState>,
+    kind: grid_core::romm::CollectionKind,
+    id: i64,
+) -> Result<Vec<grid_core::romm::GameSummary>, String> {
+    let client = state.session.client().ok_or("not connected")?;
+    client.collection_games(kind, id).await.map_err(err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

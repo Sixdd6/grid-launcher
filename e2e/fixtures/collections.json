@@ -1,0 +1,65 @@
+{
+  "handmade": [
+    {
+      "id": 1,
+      "name": "Favourites",
+      "description": "",
+      "user_id": 1,
+      "owner_username": "e2euser",
+      "is_public": false,
+      "is_favorite": true,
+      "rom_ids": [101]
+    },
+    {
+      "id": 2,
+      "name": "Couch co-op",
+      "description": "Two pads, one sofa.",
+      "user_id": 1,
+      "owner_username": "e2euser",
+      "is_public": false,
+      "is_favorite": false,
+      "rom_ids": [101, 102, 201]
+    },
+    {
+      "id": 3,
+      "name": "Arcade night",
+      "description": "Shared by a friend.",
+      "user_id": 2,
+      "owner_username": "friend",
+      "is_public": true,
+      "is_favorite": false,
+      "rom_ids": [201, 301]
+    },
+    {
+      "id": 4,
+      "name": "Friend's secret stash",
+      "description": "Private: GRID must never show it.",
+      "user_id": 2,
+      "owner_username": "friend",
+      "is_public": false,
+      "is_favorite": false,
+      "rom_ids": [302]
+    }
+  ],
+  "smart": [
+    {
+      "id": 1,
+      "name": "Super Nintendo picks",
+      "description": "",
+      "user_id": 1,
+      "owner_username": "e2euser",
+      "is_public": false,
+      "filter_summary": "Platform: Super Nintendo Entertainment System",
+      "filter_criteria": { "platform_ids": [1] },
+      "rom_ids": [101, 102, 103]
+    }
+  ],
+  "virtual": [
+    {
+      "id": "genre-platformer",
+      "name": "Platformer",
+      "type": "genre",
+      "rom_ids": [101]
+    }
+  ]
+}

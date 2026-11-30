@@ -6,6 +6,9 @@
 //   GET  /api/platforms
 //   GET  /api/roms?platform_ids=&limit=&offset=&with_char_index=&with_filter_values=
 //        [&order_by=created_at|first_release_date&order_dir=asc|desc]
+//        [&collection_id=<id>|&smart_collection_id=<id>]
+//   GET  /api/collections, /api/collections/smart, /api/collections/virtual
+//        (from the optional `collections.json`; see loadCollectionFixtures)
 //   GET  /api/roms/:id
 //   GET  /api/roms/:id/content/:file_name?file_ids=[&e2e_throttle=<ms-per-chunk>]
 //   GET  /assets/romm/resources/roms/:id/cover/(small|large).png
@@ -425,6 +428,51 @@ async function loadFirmwareFixtures(fixturesDir) {
   }
 }
 
+/**
+ * `collections.json` is optional — only the shared `fixtures/` has one:
+ * `{handmade: [...], smart: [...], virtual: [...]}`, each record RomM's
+ * `CollectionSchema` / `SmartCollectionSchema` / `VirtualCollectionSchema`
+ * less the derived fields: `rom_count`, `path_covers_small` and
+ * `path_covers_large` are filled in from `rom_ids` and the roms' covers
+ * (`withCollectionCovers`), and `is_smart` / `is_virtual` from the list.
+ */
+async function loadCollectionFixtures(fixturesDir) {
+  try {
+    const raw = await readFile(path.join(fixturesDir, "collections.json"), "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      handmade: parsed.handmade ?? [],
+      smart: parsed.smart ?? [],
+      virtual: parsed.virtual ?? [],
+    };
+  } catch {
+    return { handmade: [], smart: [], virtual: [] };
+  }
+}
+
+/** A collection record as RomM sends it: `rom_count` and the first four
+ *  games' covers derived from `rom_ids`, like RomM's own mosaic source. */
+export function withCollectionCovers(record, romsByPlatform, flags) {
+  const byId = new Map(Object.values(romsByPlatform).flat().map((rom) => [rom.id, rom]));
+  const roms = (record.rom_ids ?? []).map((id) => byId.get(id)).filter(Boolean);
+  const covers = (key) =>
+    roms
+      .map((rom) => rom[key])
+      .filter((p) => typeof p === "string" && p !== "")
+      .slice(0, 4);
+  return {
+    path_cover_small: null,
+    path_cover_large: null,
+    created_at: "2026-11-01T00:00:00+00:00",
+    updated_at: "2026-11-01T00:00:00+00:00",
+    ...record,
+    ...flags,
+    rom_count: (record.rom_ids ?? []).length,
+    path_covers_small: covers("path_cover_small"),
+    path_covers_large: covers("path_cover_large"),
+  };
+}
+
 // `roms.json` may give a platform `{"e2e_synthetic": <count>}` instead of a
 // list: a mock-only directive that generates that many plain ROM summaries
 // (ids from 10001, each with its own cover paths). The `large-platform`
@@ -503,13 +551,14 @@ export function orderRoms(pool, orderBy, orderDir) {
 }
 
 async function loadFixtures(fixturesDir) {
-  const [platforms, romsByPlatformRaw, romDetails, savesByRom, firmwareByPlatformRaw] =
+  const [platforms, romsByPlatformRaw, romDetails, savesByRom, firmwareByPlatformRaw, collections] =
     await Promise.all([
       readFile(path.join(fixturesDir, "platforms.json"), "utf8").then(JSON.parse),
       readFile(path.join(fixturesDir, "roms.json"), "utf8").then(JSON.parse),
       readFile(path.join(fixturesDir, "rom-details.json"), "utf8").then(JSON.parse),
       loadSaveFixtures(fixturesDir),
       loadFirmwareFixtures(fixturesDir),
+      loadCollectionFixtures(fixturesDir),
     ]);
   const romsByPlatform = applyRelativeDates(expandSyntheticRoms(romsByPlatformRaw, platforms));
 
@@ -588,6 +637,15 @@ async function loadFixtures(fixturesDir) {
     syncChannelSaveIds,
     firmwareByPlatform,
     firmwareBytesById,
+    collections: {
+      handmade: collections.handmade.map((c) =>
+        withCollectionCovers(c, romsByPlatform, { is_smart: false, is_virtual: false }),
+      ),
+      smart: collections.smart.map((c) =>
+        withCollectionCovers(c, romsByPlatform, { is_smart: true, is_virtual: false }),
+      ),
+      virtual: collections.virtual,
+    },
   };
 }
 
@@ -958,6 +1016,24 @@ async function handleRequest(req, res, state) {
     return;
   }
 
+  // RomM answers both lists with the caller's collections plus other users'
+  // public ones. The mock also sends the other user's PRIVATE handmade
+  // collection (which RomM never would), so a spec can prove GRID's own
+  // own-or-public filter hides it. Virtual collections are served only at
+  // their own route, which GRID must never request (a spec checks the log).
+  if (req.method === "GET" && pathname === "/api/collections") {
+    sendJson(res, 200, state.collections.handmade);
+    return;
+  }
+  if (req.method === "GET" && pathname === "/api/collections/smart") {
+    sendJson(res, 200, state.collections.smart);
+    return;
+  }
+  if (req.method === "GET" && pathname === "/api/collections/virtual") {
+    sendJson(res, 200, state.collections.virtual);
+    return;
+  }
+
   if (req.method === "GET" && pathname === "/api/platforms") {
     sendJson(res, 200, state.platforms);
     return;
@@ -973,6 +1049,18 @@ async function handleRequest(req, res, state) {
       pool = platformIds.flatMap((id) => state.romsByPlatform[id] ?? []);
     } else {
       pool = Object.values(state.romsByPlatform).flat();
+    }
+    // `collection_id` / `smart_collection_id` narrow to that collection's
+    // `rom_ids` (an unknown id gives no games, like RomM's empty page).
+    for (const [param, list] of [
+      ["collection_id", state.collections.handmade],
+      ["smart_collection_id", state.collections.smart],
+    ]) {
+      const raw = requestUrl.searchParams.get(param);
+      if (raw === null) continue;
+      const collection = list.find((c) => String(c.id) === raw);
+      const ids = new Set(collection?.rom_ids ?? []);
+      pool = pool.filter((rom) => ids.has(rom.id));
     }
 
     pool = orderRoms(
