@@ -66,6 +66,9 @@ use grid_core::library::queue::{
 use grid_core::library::registry::{InstalledGame, Registry};
 use grid_core::library::{InstallService, LibraryError};
 use grid_core::secrets::SteamKeyStore;
+use grid_core::stores::steam::collections::{
+    self as steam_collections, GameFacts, SteamCollectionKind, SteamCollections,
+};
 use grid_core::stores::steam::filter;
 use grid_core::stores::steam::meta::SteamMeta;
 use grid_core::stores::steam::row::{install_path, steam_row};
@@ -80,10 +83,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{BoxFut, JobCtx, StoreBackend, StoreEvent, StoreShared};
 use crate::commands::stores::{
-    OwnedState, SteamAccount, SteamCard, SteamKeyState, SteamOpenAction, SteamTestResult,
-    StoreCloudState, StoreConnection, StoreGame, StoreGameSettings, StoreInstallOptions,
-    StoreInstallRequest, StoreLibrary, StoreNotice, StoreSaveConflict, StoreStatus, ToolState,
-    ToolStatus,
+    collections_code, OwnedState, SteamAccount, SteamCard, SteamKeyState, SteamOpenAction,
+    SteamTestResult, StoreCloudState, StoreCollection, StoreCollectionKind, StoreCollections,
+    StoreCollectionsError, StoreCollectionsState, StoreConnection, StoreGame, StoreGameSettings,
+    StoreInstallOptions, StoreInstallRequest, StoreLibrary, StoreNotice, StoreSaveConflict,
+    StoreStatus, ToolState, ToolStatus,
 };
 use crate::store_auth::LoginSpec;
 
@@ -113,6 +117,10 @@ pub const NOT_WAITING: &str = "That download isn\u{2019}t waiting for Steam.";
 
 /// Stop waiting after Steam started the download: Steam owns it now.
 pub const STEAM_STARTED: &str = "Steam has started the download. Pause or cancel it in Steam.";
+
+/// `store_collections`' words when Steam's collections file doesn't parse.
+pub const COLLECTIONS_UNREADABLE: &str =
+    "GRID couldn\u{2019}t read your Steam collections. Open Steam so it saves them again, then try again.";
 
 /// The owned-list cache (`<data_dir>/stores/cache/`).
 pub const OWNED_CACHE: &str = "steam-owned.json";
@@ -587,8 +595,24 @@ impl SteamStore {
         grid_core::stores::art::is_store_art_url(url, &self.endpoints.art_origins)
     }
 
-    /// Steam's Installed and Available lists.
+    /// Steam's Installed and Available lists, with the games the user hid
+    /// in Steam (`hidden_keys`, from Steam's Hidden collection; none when
+    /// the collections can't be read).
     pub fn library(&self) -> StoreLibrary {
+        let snapshot = self.snapshot();
+        let hidden_keys = match read_collections(&snapshot) {
+            CollectionsRead::Read(found) => steam_keys(&found.hidden),
+            _ => Vec::new(),
+        };
+        StoreLibrary {
+            hidden_keys,
+            ..snapshot.library
+        }
+    }
+
+    /// The library and what the collections are matched against, read
+    /// under one lock.
+    fn snapshot(&self) -> LibrarySnapshot {
         let config = self.steam_config();
         let rows = self.installed_rows();
         let state = self.state.lock().unwrap();
@@ -596,10 +620,43 @@ impl SteamStore {
         let status = assemble_status(&config, &view, &rows);
         let (installed, available) =
             assemble_games(&view, &rows, config.connected, &self.endpoints);
-        StoreLibrary {
-            status,
-            installed,
-            available,
+        LibrarySnapshot {
+            library: StoreLibrary {
+                status,
+                installed,
+                available,
+                hidden_keys: Vec::new(),
+            },
+            played_known: view.key == SteamKeyState::Ok,
+            last_played: state
+                .games
+                .iter()
+                .map(|game| (game.appid, game.last_played))
+                .collect(),
+            client: state.client.clone(),
+            accounts: state.accounts.clone(),
+            rows,
+            config,
+        }
+    }
+
+    /// `store_collections` for Steam: the Steam client's collections
+    /// (grid-core's `stores::steam::collections`) matched to GRID's Steam
+    /// games, read from Steam's files on every call (cheap; Steam rewrites
+    /// them only when it syncs).
+    pub fn collections(&self) -> Result<StoreCollections, StoreCollectionsError> {
+        match read_collections(&self.snapshot()) {
+            CollectionsRead::NotConnected => {
+                Ok(StoreCollections::empty(StoreCollectionsState::NotConnected))
+            }
+            CollectionsRead::NotFound => {
+                Ok(StoreCollections::empty(StoreCollectionsState::NotFound))
+            }
+            CollectionsRead::Unreadable => Err(StoreCollectionsError::new(
+                collections_code::UNREADABLE,
+                COLLECTIONS_UNREADABLE,
+            )),
+            CollectionsRead::Read(found) => Ok(collections_ipc(&found)),
         }
     }
 
@@ -1559,6 +1616,119 @@ fn view(state: &SteamState) -> View<'_> {
         client: state.client.as_ref(),
         accounts: &state.accounts,
         uninstalling: &state.uninstall_watches,
+    }
+}
+
+/// What [`SteamStore::snapshot`] reads: the library and what the
+/// collections are matched against.
+struct LibrarySnapshot {
+    library: StoreLibrary,
+    config: SteamConfig,
+    rows: Vec<InstalledGame>,
+    /// The owned list answered (its last-played times are known).
+    played_known: bool,
+    /// `GetOwnedGames`' `rtime_last_played` by app id.
+    last_played: HashMap<u32, i64>,
+    client: Option<SteamClient>,
+    accounts: Vec<LocalAccount>,
+}
+
+/// What reading Steam's collections came to.
+enum CollectionsRead {
+    NotConnected,
+    /// No client, or no `userdata/` folder for the account.
+    NotFound,
+    Unreadable,
+    Read(SteamCollections),
+}
+
+/// The account's collections matched to the snapshot's games: the
+/// connected SteamID64's `userdata/` folder, else the most recent
+/// account's (never a merge).
+fn read_collections(snapshot: &LibrarySnapshot) -> CollectionsRead {
+    if !snapshot.config.connected {
+        return CollectionsRead::NotConnected;
+    }
+    let Some(client) = &snapshot.client else {
+        return CollectionsRead::NotFound;
+    };
+    let connected = snapshot.config.steam_id.parse::<SteamId>().ok();
+    let Some(userdata) =
+        steam_collections::choose_account(&client.root, connected, &snapshot.accounts)
+    else {
+        return CollectionsRead::NotFound;
+    };
+    match steam_collections::read_collections(&userdata) {
+        Ok(raw) => CollectionsRead::Read(steam_collections::assemble(
+            &raw,
+            &game_facts(snapshot),
+            snapshot.played_known,
+        )),
+        Err(_) => {
+            tracing::debug!("Steam: couldn't read the collections file");
+            CollectionsRead::Unreadable
+        }
+    }
+}
+
+/// Every game in the library as the collections see it: installed or
+/// not, and played (Steam's last-played time, or GRID's own).
+fn game_facts(snapshot: &LibrarySnapshot) -> Vec<GameFacts> {
+    let grid_played: HashMap<&str, i64> = snapshot
+        .rows
+        .iter()
+        .map(|row| (row.store_id.as_str(), row.last_played_at))
+        .collect();
+    let lib = &snapshot.library;
+    lib.installed
+        .iter()
+        .map(|game| (game, true))
+        .chain(lib.available.iter().map(|game| (game, false)))
+        .filter_map(|(game, installed)| {
+            let appid: u32 = game.store_id.parse().ok()?;
+            let played = snapshot.last_played.get(&appid).copied().unwrap_or(0) > 0
+                || grid_played
+                    .get(game.store_id.as_str())
+                    .copied()
+                    .unwrap_or(0)
+                    > 0;
+            Some(GameFacts {
+                appid,
+                name: game.title.clone(),
+                installed,
+                played,
+            })
+        })
+        .collect()
+}
+
+fn steam_keys(appids: &[u32]) -> Vec<String> {
+    appids
+        .iter()
+        .map(|appid| GameKey::store(StoreKind::Steam, appid.to_string()).to_string())
+        .collect()
+}
+
+/// The IPC shape of Steam's collections.
+fn collections_ipc(found: &SteamCollections) -> StoreCollections {
+    StoreCollections {
+        state: StoreCollectionsState::Ok,
+        collections: found
+            .collections
+            .iter()
+            .map(|c| StoreCollection {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                kind: match c.kind {
+                    SteamCollectionKind::Favorites => StoreCollectionKind::Favorites,
+                    SteamCollectionKind::Handmade => StoreCollectionKind::Handmade,
+                    SteamCollectionKind::Dynamic => StoreCollectionKind::Dynamic,
+                    SteamCollectionKind::Hidden => StoreCollectionKind::Hidden,
+                },
+                game_keys: steam_keys(&c.appids),
+            })
+            .collect(),
+        hidden_keys: steam_keys(&found.hidden),
     }
 }
 
@@ -3659,6 +3829,122 @@ mod tests {
         assert_eq!(
             notice::games_found(4, 4).message,
             "Steam: 4 games found \u{b7} 4 to install"
+        );
+    }
+
+    fn collection_entry(id: &str, value: serde_json::Value) -> serde_json::Value {
+        serde_json::json!([
+            format!("user-collections.{id}"),
+            {"key": format!("user-collections.{id}"), "timestamp": 1, "version": "1",
+             "value": value.to_string()}
+        ])
+    }
+
+    #[tokio::test]
+    async fn collections_match_the_library_and_hidden_games_are_flagged() {
+        let h = harness();
+        let root = h.dir.path().join("steam-root");
+        // SAM's account id: 76561198000000001 - 76561197960265728.
+        let userdata = root.join("userdata").join("39734273");
+        let cloud = userdata.join("config").join("cloudstorage");
+        std::fs::create_dir_all(&cloud).unwrap();
+        let mut play = vec![serde_json::json!({"rgOptions": [], "bAcceptUnion": false}); 9];
+        play[1] = serde_json::json!({"rgOptions": [1], "bAcceptUnion": false});
+        let mut genre = vec![serde_json::json!({"rgOptions": [], "bAcceptUnion": false}); 9];
+        genre[3] = serde_json::json!({"rgOptions": [492], "bAcceptUnion": false});
+        let file = serde_json::Value::Array(vec![
+            collection_entry(
+                "favorite",
+                serde_json::json!({"id": "favorite", "added": [3_000_040], "removed": []}),
+            ),
+            collection_entry(
+                "hidden",
+                serde_json::json!({"id": "hidden", "added": [3_000_050], "removed": []}),
+            ),
+            collection_entry(
+                "uc-1",
+                serde_json::json!({"id": "uc-1", "name": "Couch",
+                    "added": [3_000_010, 3_000_050, 999], "removed": []}),
+            ),
+            collection_entry(
+                "uc-2",
+                serde_json::json!({"id": "uc-2", "name": "Installed", "added": [], "removed": [],
+                    "filterSpec": {"strSearchText": "", "filterGroups": play}}),
+            ),
+            collection_entry(
+                "uc-3",
+                serde_json::json!({"id": "uc-3", "name": "Indie", "added": [], "removed": [],
+                    "filterSpec": {"strSearchText": "", "filterGroups": genre}}),
+            ),
+        ]);
+        let path = cloud.join(steam_collections::NAMESPACE_FILE);
+        std::fs::write(&path, file.to_string()).unwrap();
+        if let Some(client) = h.fake.client.lock().unwrap().as_mut() {
+            client.root = root.clone();
+        }
+
+        assert_eq!(
+            h.store.collections().unwrap().state,
+            StoreCollectionsState::NotConnected
+        );
+        h.connect().await;
+        let answer = h.store.collections().unwrap();
+        assert_eq!(answer.state, StoreCollectionsState::Ok);
+        let view: Vec<(&str, StoreCollectionKind, Vec<&str>)> = answer
+            .collections
+            .iter()
+            .map(|c| {
+                (
+                    c.name.as_str(),
+                    c.kind,
+                    c.game_keys.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                (
+                    "Favorites",
+                    StoreCollectionKind::Favorites,
+                    vec!["steam:3000040"]
+                ),
+                (
+                    "Couch",
+                    StoreCollectionKind::Handmade,
+                    vec!["steam:3000010"]
+                ),
+                (
+                    "Installed",
+                    StoreCollectionKind::Dynamic,
+                    vec!["steam:3000020", "steam:3000010"]
+                ),
+                (
+                    "Hidden games",
+                    StoreCollectionKind::Hidden,
+                    vec!["steam:3000050"]
+                ),
+            ]
+        );
+        assert_eq!(answer.hidden_keys, vec!["steam:3000050".to_string()]);
+        let library = h.store.library();
+        assert_eq!(library.hidden_keys, vec!["steam:3000050".to_string()]);
+        assert!(library.available.iter().any(|g| g.key == "steam:3000050"));
+        let json = serde_json::to_string(&answer).unwrap();
+        assert!(json.contains("\"kind\":\"favorites\"") && json.contains("\"game_keys\""));
+
+        // A file that doesn't parse: refused with GRID's words, never the file.
+        std::fs::write(&path, "[[\"user-collections.secret-text\"").unwrap();
+        let error = h.store.collections().unwrap_err();
+        assert_eq!(error.code, collections_code::UNREADABLE);
+        assert!(!error.message.contains("secret-text"));
+        assert!(h.store.library().hidden_keys.is_empty());
+
+        // No userdata folder for the account: not found.
+        std::fs::remove_dir_all(&userdata).unwrap();
+        assert_eq!(
+            h.store.collections().unwrap().state,
+            StoreCollectionsState::NotFound
         );
     }
 }

@@ -19,6 +19,7 @@ pub mod install;
 pub mod meta;
 pub mod row;
 pub mod setup;
+pub mod tags;
 pub mod update;
 
 use std::io;
@@ -304,6 +305,13 @@ impl GogService {
         let products = api::owned_products(&self.http, &self.ep, &token.access, &user_id).await?;
         *self.owned.lock().unwrap() = products.clone();
         Ok(products)
+    }
+
+    /// The user's tags and hidden games (embed's `getFilteredProducts`,
+    /// [`tags`]).
+    pub async fn tags(&self) -> Result<tags::GogTagList, tags::GogTagsError> {
+        let token = self.bearer().await?;
+        tags::fetch(&self.http, &self.ep, &token.access).await
     }
 
     /// What can be installed for `id` (`gogdl info`).

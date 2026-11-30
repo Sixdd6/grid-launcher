@@ -64,6 +64,34 @@ test("the owned list, products and builds come from the fixtures", async () => {
   });
 });
 
+test("getFilteredProducts carries the tags, and hides and shows games on request", async () => {
+  await withMock(async (mock) => {
+    const list = async (hidden) =>
+      (await fetch(`${mock.url}/account/getFilteredProducts?mediaType=1&sortBy=title&page=1${hidden ? "&hiddenFlag=1" : ""}`)).json();
+    const first = await list(false);
+    assert.deepEqual(first.tags.map((t) => [t.id, t.name, t.productCount]), [
+      ["4111", "Weekend", "2"],
+      ["4112", "backlog", "2"],
+      ["4113", "Finished", "0"],
+    ]);
+    assert.deepEqual(first.products.find((p) => p.title === "Lanternfall").tags, ["4112", "4111"]);
+    assert.equal(first.hasHiddenProducts, false);
+    assert.equal((await list(true)).totalPages, 0);
+    await fetch(`${mock.url}/__e2e__/hide/1580232252`, { method: "POST" });
+    const visible = await list(false);
+    assert.deepEqual(visible.products.map((p) => p.title), ["Ashen Tide", "Lanternfall"]);
+    assert.equal(visible.hasHiddenProducts, true);
+    const hidden = await list(true);
+    assert.deepEqual(hidden.products.map((p) => [p.title, p.isHidden]), [["Grey Meridian", true]]);
+    await fetch(`${mock.url}/__e2e__/unhide/1580232252`, { method: "POST" });
+    assert.equal((await list(false)).products.length, 3);
+    await fetch(`${mock.url}/__e2e__/tags-broken`, { method: "POST" });
+    const broken = await fetch(`${mock.url}/account/getFilteredProducts?mediaType=1&page=1`);
+    assert.match(broken.headers.get("content-type"), /text\/html/);
+    await fetch(`${mock.url}/__e2e__/tags-fixed`, { method: "POST" });
+  });
+});
+
 test("auth-down drops the login page's connections", async () => {
   await withMock(async (mock) => {
     await fetch(`${mock.url}/__e2e__/auth-down`, { method: "POST" });

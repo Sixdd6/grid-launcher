@@ -1779,6 +1779,7 @@ impl ItchStore {
             status,
             installed,
             available,
+            hidden_keys: Vec::new(),
         }
     }
 

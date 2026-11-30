@@ -9,7 +9,8 @@
 //! contracts. `api` is the Web API, `paths` the roots and the executable,
 //! `local` Steam's files (`loginusers.vdf`, `registry.vdf`, libraries and
 //! manifests), `client` the `steam://` opener and `watch` the alive check
-//! and the install watch. [`SteamService`] is the facade the app holds.
+//! and the install watch, `collections` the Steam client's collections
+//! (read-only). [`SteamService`] is the facade the app holds.
 //!
 //! Secrets: the Web API key arrives as a [`SecretString`]. Only `api.rs`
 //! (package A) may read it, and only to put it in a request's query at send
@@ -23,6 +24,7 @@
 
 pub mod api;
 pub mod client;
+pub mod collections;
 pub mod filter;
 pub mod local;
 pub mod meta;
@@ -99,7 +101,16 @@ impl SteamId {
     pub fn get(self) -> u64 {
         self.0
     }
+
+    /// The 32-bit account id (`userdata/<accountid>/`): the SteamID64 minus
+    /// 76561197960265728.
+    pub fn account_id(self) -> u32 {
+        (self.0.saturating_sub(STEAM_ID64_BASE) & u64::from(u32::MAX)) as u32
+    }
 }
+
+/// The SteamID64 of account id 0 (individual accounts, public universe).
+pub const STEAM_ID64_BASE: u64 = 76_561_197_960_265_728;
 
 /// [`SteamId`]'s parse error; its `Display` is [`NOT_A_STEAM_ID`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

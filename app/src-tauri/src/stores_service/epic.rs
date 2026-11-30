@@ -869,6 +869,7 @@ impl EpicStore {
             status,
             installed,
             available,
+            hidden_keys: Vec::new(),
         }
     }
 

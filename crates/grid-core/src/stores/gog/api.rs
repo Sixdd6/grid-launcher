@@ -49,7 +49,26 @@ async fn get_json(
     url: Url,
     bearer: Option<&SecretString>,
 ) -> Result<Option<Value>, StoreError> {
+    match get_text(http, url, bearer, false).await? {
+        Some(body) => serde_json::from_str(&body).map(Some).map_err(|_| network()),
+        None => Ok(None),
+    }
+}
+
+/// GETs `url` with the bearer (and `X-Requested-With: XMLHttpRequest` when
+/// `xhr`, which embed's account pages want) and answers the body as text,
+/// `Ok(None)` on a 404. The caller parses it, telling a body that isn't
+/// JSON apart from a network error. The body is never logged.
+pub(crate) async fn get_text(
+    http: &reqwest::Client,
+    url: Url,
+    bearer: Option<&SecretString>,
+    xhr: bool,
+) -> Result<Option<String>, StoreError> {
     let mut request = http.get(url).header("Accept", "application/json");
+    if xhr {
+        request = request.header("X-Requested-With", "XMLHttpRequest");
+    }
     if let Some(token) = bearer {
         request = request.header("Authorization", format!("Bearer {}", token.expose_secret()));
     }
@@ -60,7 +79,7 @@ async fn get_json(
         404 => return Ok(None),
         _ => return Err(network()),
     }
-    resp.json::<Value>().await.map(Some).map_err(|_| network())
+    resp.text().await.map(Some).map_err(|_| network())
 }
 
 async fn get_bytes(

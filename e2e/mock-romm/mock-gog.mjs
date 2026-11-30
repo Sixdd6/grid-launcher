@@ -18,7 +18,10 @@
 //   GET|POST /token                      auth.gog.com/token (code or refresh)
 //   GET  /userData.json                  embed: the signed-in user
 //   GET  /user/data/games                embed: owned ids (DLC too)
-//   GET  /account/getFilteredProducts    embed: the owned games, one page
+//   GET  /account/getFilteredProducts    embed: the owned games, one page, with
+//                                        the user's tags (fixtures `tags`, each
+//                                        product's `tags`) and hidden flags;
+//                                        `hiddenFlag=1` lists only the hidden ones
 //   GET  /products?ids=a,b               api.gog.com, a batch (expand=…)
 //   GET  /products/<id>                  api.gog.com/products/<id>?expand=…
 //   GET  /v2/games/<id>                  api.gog.com/v2/games/<id>
@@ -38,6 +41,10 @@
 //   POST /__e2e__/auth-down | /__e2e__/auth-up   the login page's host drops
 //        every connection (the login window's network error) / answers again
 //   POST /__e2e__/expire                 from here on a refresh is refused (400)
+//   POST /__e2e__/hide/<id> | /__e2e__/unhide/<id>   hides a game on GOG (it
+//        leaves the default list and shows with hiddenFlag=1) / shows it again
+//   POST /__e2e__/tags-broken | /__e2e__/tags-fixed   getFilteredProducts
+//        answers a page instead of JSON (GRID: "couldn't read") / JSON again
 //
 // The request log (one JSON line per request) carries the method, the path
 // and whether an Authorization header came along; never a header value, a
@@ -184,6 +191,10 @@ async function handleRequest(req, res, state) {
   if (req.method === "POST" && p === "/__e2e__/auth-down") { state.authDown = true; return sendJson(res, 200, {}); }
   if (req.method === "POST" && p === "/__e2e__/auth-up") { state.authDown = false; return sendJson(res, 200, {}); }
   if (req.method === "POST" && p === "/__e2e__/expire") { state.expired = true; return sendJson(res, 200, {}); }
+  if (req.method === "POST" && p.startsWith("/__e2e__/hide/")) { state.hidden.add(p.slice("/__e2e__/hide/".length)); return sendJson(res, 200, {}); }
+  if (req.method === "POST" && p.startsWith("/__e2e__/unhide/")) { state.hidden.delete(p.slice("/__e2e__/unhide/".length)); return sendJson(res, 200, {}); }
+  if (req.method === "POST" && p === "/__e2e__/tags-broken") { state.tagsBroken = true; return sendJson(res, 200, {}); }
+  if (req.method === "POST" && p === "/__e2e__/tags-fixed") { state.tagsBroken = false; return sendJson(res, 200, {}); }
   if (req.method === "GET" && p === "/__e2e__/gogdl-asset.json") {
     return sendJson(res, 200, {
       good: { sha256: sha256(GOOD_ASSET), size: GOOD_ASSET.length },
@@ -241,12 +252,22 @@ async function handleRequest(req, res, state) {
   }
   if (p === "/user/data/games") return sendJson(res, 200, { owned: allIds(fx).map(Number) });
   if (p === "/account/getFilteredProducts") {
+    if (state.tagsBroken) return sendHtml(res, 200, loginPage());
+    const hiddenOnly = url.searchParams.get("hiddenFlag") === "1";
+    const listed = fx.products.filter((g) => state.hidden.has(g.id) === hiddenOnly);
+    const tags = (fx.tags ?? []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      productCount: String(fx.products.filter((g) => (g.tags ?? []).includes(t.id)).length),
+    }));
     return sendJson(res, 200, {
       page: 1,
-      totalPages: 1,
-      totalProducts: fx.products.length,
+      totalPages: listed.length === 0 ? 0 : 1,
+      totalProducts: listed.length,
       productsPerPage: 100,
-      products: fx.products.map((g) => ({
+      hasHiddenProducts: state.hidden.size > 0,
+      tags,
+      products: listed.map((g) => ({
         id: Number(g.id),
         title: g.title,
         slug: g.slug,
@@ -257,6 +278,8 @@ async function handleRequest(req, res, state) {
         worksOn: { Windows: g.platforms.includes("windows"), Mac: false, Linux: g.platforms.includes("linux") },
         dlcCount: g.dlcs.length,
         releaseDate: { date: `${g.release_date} 00:00:00.000000` },
+        tags: g.tags ?? [],
+        isHidden: state.hidden.has(g.id),
       })),
     });
   }
@@ -379,6 +402,8 @@ export async function startMockGog({ port = 0, logPath = DEFAULT_LOG_PATH, fixtu
     fixtures: loadFixtures(fixturesDir),
     authDown: false,
     expired: false,
+    hidden: new Set(),
+    tagsBroken: false,
     cloud: new Map(),
     successPageLoads: 0,
     log(entry) {

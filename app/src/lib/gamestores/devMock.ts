@@ -7,7 +7,7 @@
 // next Steam Test result. `?tv` in the address starts TV mode instead.
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { DownloadEntry, DriveInfo, GameSession, GameSummary, InstalledGame, RommCollection, RommCollectionKind, RommConnection, RommStatus, SteamTestResult } from '../api';
+import type { DownloadEntry, DriveInfo, GameSession, GameSummary, InstalledGame, RommCollection, RommCollectionKind, RommConnection, RommStatus, SteamTestResult, StoreCollectionsCode } from '../api';
 import { FAKE_INSTALLERS, FakeStores, NOT_HANDLED, fakeCover, type FakeItchKey, type FakeItchLogin, type FakeScenario, type FakeSource } from './fakeApi';
 
 const GB = 1024 ** 3;
@@ -348,6 +348,18 @@ export function installDevMock(): void {
     itchSignedInWith: (via: 'browser' | 'api_key') => {
       const status = fake.statuses.itch;
       status.itch = { signed_in_with: via, hidden: status.itch?.hidden ?? { browser: 0, macos_only: 0, not_game: 0 } };
+      fake.changed();
+    },
+    // Steam and GOG collections (`store_collections`): make the next ones
+    // refuse (`collectionsFail('steam', 'unreadable')`, `null` to clear), or
+    // take Steam's userdata folder away (`not_found`).
+    collectionsFail: (source: 'steam' | 'gog', code: StoreCollectionsCode | null) => {
+      if (code) fake.collectionsFailure[source] = code;
+      else delete fake.collectionsFailure[source];
+      fake.changed();
+    },
+    steamUserdataMissing: (missing: boolean) => {
+      fake.steamUserdataMissing = missing;
       fake.changed();
     },
     romm: setRomm,

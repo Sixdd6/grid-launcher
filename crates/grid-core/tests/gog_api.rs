@@ -209,3 +209,90 @@ async fn builds_remote_config_and_cloud_listing() {
     let none = api::save_locations(&http, &ep, "404").await.unwrap();
     assert!(none.is_empty());
 }
+
+#[tokio::test]
+async fn tags_page_through_both_passes_with_the_xhr_header() {
+    use grid_core::stores::gog::tags::{self, GogTagsError};
+    let (server, ep) = server().await;
+    let tag_list = json!([{"id": "7", "name": "Backlog", "productCount": "3"}]);
+    for (page, products, total) in [
+        (
+            "1",
+            json!([{"id": 1, "title": "A", "tags": ["7"], "isHidden": false}]),
+            2,
+        ),
+        (
+            "2",
+            json!([{"id": 2, "title": "B", "tags": [], "isHidden": false}]),
+            2,
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/account/getFilteredProducts"))
+            .and(query_param("mediaType", "1"))
+            .and(query_param("sortBy", "title"))
+            .and(query_param("page", page))
+            .and(header("X-Requested-With", "XMLHttpRequest"))
+            .and(header("Authorization", auth_header().as_str()))
+            .and(wiremock::matchers::query_param_is_missing("hiddenFlag"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "totalPages": total, "hasHiddenProducts": true,
+                "tags": tag_list, "products": products
+            })))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/account/getFilteredProducts"))
+        .and(query_param("hiddenFlag", "1"))
+        .and(query_param("page", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "totalPages": 1, "hasHiddenProducts": true, "tags": tag_list,
+            "products": [{"id": 3, "title": "C", "tags": ["7"], "isHidden": true}]
+        })))
+        .mount(&server)
+        .await;
+    let http = reqwest::Client::new();
+    let list = tags::fetch(&http, &ep, &bearer()).await.unwrap();
+    assert_eq!(list.tags.len(), 1);
+    let ids: Vec<(&str, bool)> = list
+        .products
+        .iter()
+        .map(|p| (p.id.as_str(), p.hidden))
+        .collect();
+    assert_eq!(ids, vec![("1", false), ("2", false), ("3", true)]);
+
+    // An empty library: totalPages 0, one request, no hidden pass.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/account/getFilteredProducts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "totalPages": 0, "hasHiddenProducts": false, "tags": [], "products": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let list = tags::fetch(&http, &ep, &bearer()).await.unwrap();
+    assert!(list.products.is_empty() && list.tags.is_empty());
+
+    // A page instead of JSON is unreadable; a 401 is login expired.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/account/getFilteredProducts"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>Log in</html>"))
+        .mount(&server)
+        .await;
+    assert_eq!(
+        tags::fetch(&http, &ep, &bearer()).await.unwrap_err(),
+        GogTagsError::Unreadable
+    );
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/account/getFilteredProducts"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let error = tags::fetch(&http, &ep, &bearer()).await.unwrap_err();
+    assert_eq!(error, GogTagsError::LoginExpired);
+    assert!(!format!("{error:?}").contains(FAKE));
+}
