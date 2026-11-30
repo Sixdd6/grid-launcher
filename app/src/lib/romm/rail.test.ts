@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { rommConnecting, rommFlag, rommLive, rommPlatformRows, rommRailGroup, rommSelectionFallback } from './rail';
+import type { RommCollection } from '../api';
+import { emptyRommCols, type RommColsState } from './collections';
+import { drawnRommRows, isRommRailKey, rommConnecting, rommFlag, rommLive, rommPlatformRows, rommRailGroup, rommSelectionFallback, type RommRailExtras } from './rail';
 import { installed, platform, rommStatus } from './fixtures.test-util';
 
 const servers = [
@@ -18,11 +20,12 @@ const rows = [
 const keys = (g: ReturnType<typeof rommRailGroup>) => g?.rows.map((r) => r.key);
 
 describe('rommRailGroup', () => {
-  it('connected: Installed, then the platform rows by label (no Discover row, 2026-11-17)', () => {
+  it('connected: Installed, Platforms with the platform rows by label nested under it, Collections (no Discover row, 2026-11-17)', () => {
     const g = rommRailGroup(rommStatus(), servers, rows);
     expect(g?.heading).toBe('ROMM');
     expect(g?.flag).toBeNull();
-    expect(keys(g)).toEqual(['romm:installed', 'platform:n64', 'platform:saturn', 'platform:snes']);
+    expect(keys(g)).toEqual(['romm:installed', 'romm:platforms', 'platform:n64', 'platform:saturn', 'platform:snes', 'romm:collections']);
+    expect(g?.rows.filter((r) => r.parent === 'platforms').map((r) => r.key)).toEqual(['platform:n64', 'platform:saturn', 'platform:snes']);
     // Installed counts RomM rows only, not the Emulators shelf or store rows.
     expect(g?.rows[0]).toMatchObject({ label: 'Installed', count: 2, testId: 'library-rail-romm-installed', countTestId: 'library-rail-count-romm-installed' });
     expect(g?.rows.some((r) => r.kind === 'discover')).toBe(false);
@@ -117,5 +120,79 @@ describe('rommSelectionFallback', () => {
   it('falls back to All games when the group is gone', () => {
     expect(rommSelectionFallback('romm:installed', null)).toBe('all');
     expect(rommSelectionFallback('romm:discover', null)).toBe('all');
+  });
+});
+
+describe('Platforms and Collections rows (2026-11-30)', () => {
+  const col = (o: Partial<RommCollection>): RommCollection => ({
+    id: 1, kind: 'handmade', name: 'Favourites', description: '', rom_count: 3, owner: 'player', is_public: false,
+    is_favorite: false, filter_summary: '', covers: [], ...o,
+  });
+  const cols = (o: Partial<RommColsState> = {}): RommColsState => ({
+    ...emptyRommCols(),
+    phase: 'ok',
+    own: [col({ is_favorite: true }), col({ id: 2, kind: 'smart', name: 'Top', filter_summary: 'Rating 90+' })],
+    public: [col({ id: 7, name: 'Family night', owner: 'admin', is_public: true })],
+    ...o,
+  });
+  const extras = (o: Partial<RommRailExtras> = {}): RommRailExtras => ({
+    collections: cols(), platformsOpen: true, collectionsOpen: true, selected: '', ...o,
+  });
+
+  it("lists yours, then the Public caption, then other people's, with marks and the owner tooltip", () => {
+    const g = rommRailGroup(rommStatus(), servers, rows, null, extras());
+    const nested = g!.rows.filter((r) => r.parent === 'collections');
+    expect(nested.map((r) => r.key)).toEqual(['romm:collection:handmade:1', 'romm:collection:smart:2', 'romm:collection:handmade:7']);
+    expect(nested.map((r) => r.separator ?? null)).toEqual([null, null, { line: true }]);
+    expect(nested[0].marks).toEqual({ star: true, smart: false });
+    expect(nested[1].marks).toEqual({ star: false, smart: true });
+    expect(nested[2].title).toBe('Family night · by admin');
+    expect(nested[2].testId).toBe('library-rail-romm-collection-handmade-7');
+    const head = g!.rows.find((r) => r.kind === 'collections');
+    expect(head).toMatchObject({ count: 3, countKind: 'number', fold: { open: true }, holds: null });
+    expect(g!.rows.find((r) => r.kind === 'platforms')).toMatchObject({ count: 3, label: 'Platforms', testId: 'library-rail-romm-platforms' });
+  });
+
+  it('only public ones: the caption without its hairline', () => {
+    const g = rommRailGroup(rommStatus(), servers, rows, null, extras({ collections: cols({ own: [] }) }));
+    expect(g!.rows.find((r) => r.parent === 'collections')?.separator).toEqual({ line: false });
+  });
+
+  it("loading: a spinner, no chevron, no nested rows; can't load: !; none: 0 and no chevron", () => {
+    const loading = rommRailGroup(rommStatus(), servers, rows, null, extras({ collections: { ...emptyRommCols(), phase: 'loading' } }));
+    expect(loading!.rows.find((r) => r.kind === 'collections')).toMatchObject({ countKind: 'loading', count: null, fold: 'none' });
+    expect(loading!.rows.some((r) => r.parent === 'collections')).toBe(false);
+    const failed = rommRailGroup(rommStatus(), servers, rows, null, extras({ collections: { ...emptyRommCols(), phase: 'error' } }));
+    expect(failed!.rows.find((r) => r.kind === 'collections')).toMatchObject({ countKind: 'attention', fold: 'none' });
+    const none = rommRailGroup(rommStatus(), servers, rows, null, extras({ collections: cols({ own: [], public: [] }) }));
+    expect(none!.rows.find((r) => r.kind === 'collections')).toMatchObject({ count: 0, fold: 'none' });
+  });
+
+  it('folded while one of its views is open: the row holds it', () => {
+    const p = rommRailGroup(rommStatus(), servers, rows, null, extras({ platformsOpen: false, selected: 'platform:n64' }));
+    expect(p!.rows.find((r) => r.kind === 'platforms')).toMatchObject({ holds: 'Showing Platforms › Nintendo 64', held: 'Nintendo 64', fold: { open: false } });
+    const c = rommRailGroup(rommStatus(), servers, rows, null, extras({ collectionsOpen: false, selected: 'romm:collection:handmade:7' }));
+    expect(c!.rows.find((r) => r.kind === 'collections')).toMatchObject({ holds: 'Showing Collections › Family night' });
+    // Folded rows keep their nested rows (the selection stays on one) but don't draw them.
+    expect(drawnRommRows(c!.rows).some((r) => r.parent === 'collections')).toBe(false);
+    expect(drawnRommRows(p!.rows).some((r) => r.parent === 'platforms')).toBe(false);
+    expect(drawnRommRows(c!.rows).some((r) => r.parent === 'platforms')).toBe(true);
+  });
+
+  it('not connected: no Platforms or Collections row; their keys fall back to Installed', () => {
+    const off = rommRailGroup(rommStatus({ connection: 'unreachable' }), servers, rows, null, extras());
+    expect(keys(off)).toEqual(['romm:installed']);
+    expect(rommSelectionFallback('romm:platforms', off)).toBe('romm:installed');
+    expect(rommSelectionFallback('romm:collections', off)).toBe('romm:installed');
+    expect(rommSelectionFallback('romm:collection:handmade:1', off)).toBe('romm:installed');
+  });
+
+  it('a collection that went away falls back to the overview; one still loading waits', () => {
+    const gone = rommRailGroup(rommStatus(), servers, rows, null, extras());
+    expect(rommSelectionFallback('romm:collection:handmade:99', gone)).toBe('romm:collections');
+    const loading = rommRailGroup(rommStatus(), servers, rows, null, extras({ collections: { ...emptyRommCols(), phase: 'loading' } }));
+    expect(rommSelectionFallback('romm:collection:handmade:1', loading)).toBe('romm:collection:handmade:1');
+    expect(isRommRailKey('romm:collection:smart:2')).toBe(true);
+    expect(isRommRailKey('romm:platforms')).toBe(true);
   });
 });

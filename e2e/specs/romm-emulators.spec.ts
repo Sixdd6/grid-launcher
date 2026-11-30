@@ -69,7 +69,7 @@ describe('server-emulator (b): Library › RomM › Emulators', () => {
     await openLibrary();
   });
 
-  it('shows an Emulators row sorted by name among the RomM platforms, counting what this computer can install', async () => {
+  it('shows an Emulators row right after Installed, counting what this computer can install', async () => {
     await $(testId('library-rail-platform-emulators')).waitForExist({
       timeout: APP_START_TIMEOUT,
       timeoutMsg: 'the Emulators row never appeared in the RomM group',
@@ -79,10 +79,12 @@ describe('server-emulator (b): Library › RomM › Emulators', () => {
       timeoutMsg: 'the Emulators row never showed its count',
     });
     await expect($(testId('library-rail-count-platform-emulators'))).toHaveText('3');
-    const order = (await railOrder()).filter((id) => id.startsWith('library-rail-romm-') || id.startsWith('library-rail-platform-'));
+    // Emulators sits right after Installed; the game platforms nest under Platforms (2026-11-30).
+    const order = (await railOrder()).filter((id) => id === 'library-rail-romm-installed' || id === 'library-rail-romm-platforms' || id.startsWith('library-rail-platform-'));
     expect(order).toEqual([
       'library-rail-romm-installed',
       'library-rail-platform-emulators',
+      'library-rail-romm-platforms',
       'library-rail-platform-ps2',
     ]);
     await expect($(testId('library-rail-platform-emulators'))).toHaveText(expect.stringContaining('Emulators'));

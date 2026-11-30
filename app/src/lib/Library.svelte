@@ -21,7 +21,23 @@
   } from './library/rail';
   import { romm } from './stores/romm.svelte';
   import { Catalog } from './server/catalog.svelte';
-  import { rommConnecting, rommInstalledRows, rommRailGroup, rommSelectionFallback, type RommRailRow } from './romm/rail';
+  import { drawnRommRows, rommConnecting, rommInstalledRows, rommRailGroup, rommSelectionFallback, type RommRailRow } from './romm/rail';
+  import RommOverviewView from './romm/desktop/RommOverviewView.svelte';
+  import {
+    colsChevronLabel,
+    findCollection,
+    parseRommColKey,
+    platformsChevronLabel,
+    PUBLIC_CAPTION,
+    PUBLIC_CAPTION_LABEL,
+    ROMM_COLS_FOLD,
+    ROMM_COLS_KEY,
+    ROMM_PLATFORMS_FOLD,
+    ROMM_PLATFORMS_KEY,
+    SMART_MARK_TITLE,
+    type RommColAct,
+  } from './romm/collections';
+  import { followRommCollections, loadRommCollections, rommCols } from './stores/rommCollections.svelte';
   import { rommHost, ROMM_INSTALLED } from './romm/words';
   import RommServerView from './romm/desktop/RommServerView.svelte';
   import RommEmulatorsView from './romm/desktop/RommEmulatorsView.svelte';
@@ -217,9 +233,23 @@
       else if (!rommConnected) resetEmulators();
     });
   });
+  // RomM › Collections (RommStorefront README § RomM › Platforms and
+  // Collections): the list loads whenever RomM connects, as the platforms do.
+  $effect(() => {
+    const on = rommConnected;
+    const server = romm.status.server_url;
+    untrack(() => followRommCollections(on, server));
+  });
   let rommGroup = $derived(
-    rommRailGroup(romm.status, platformsLoaded ? catalog.platforms : null, installed.list, rommEmulators.load),
+    rommRailGroup(romm.status, platformsLoaded ? catalog.platforms : null, installed.list, rommEmulators.load, {
+      collections: rommCols.state,
+      platformsOpen: !uiSettings.railGroupClosed(ROMM_PLATFORMS_FOLD),
+      collectionsOpen: !uiSettings.railGroupClosed(ROMM_COLS_FOLD),
+      selected: librarySelection.key,
+    }),
   );
+  /** The rows the RomM group draws (a folded Platforms or Collections hides its nested rows). */
+  let rommDrawn = $derived(new Set((rommGroup ? drawnRommRows(rommGroup.rows) : []).map((r) => r.key as string)));
   let rommRowByKey = $derived(new Map<string, RommRailRow>((rommGroup?.rows ?? []).map((r) => [r.key, r])));
 
   // itch.io › Collections (ItchStore README § Collections): a third row in
@@ -281,6 +311,12 @@
   // Which RomM screen replaces the Library's own grid: Discover, a platform, or none.
   let rommRow = $derived(rommRowByKey.get(selected.key) ?? null);
   let rommScreen = $derived(rommRow !== null && rommRow.kind !== 'installed' ? rommRow : null);
+  /** Library › RomM › a collection on show. */
+  let rommCollection = $derived.by(() => {
+    const v = rommRow?.kind === 'collection' ? parseRommColKey(rommRow.key) : null;
+    return v?.kind === 'one' ? findCollection(rommCols.state, v.id) : null;
+  });
+  let rommPlatformRows = $derived((rommGroup?.rows ?? []).filter((r) => r.parent === 'platforms'));
   let rommInstalledView = $derived(selected.key === 'romm:installed');
 
   // A store view (Library › GOG › Installed / Available).
@@ -488,6 +524,25 @@
     }
   }
 
+  /** The RomM Collections overview's panel actions and Refresh. */
+  function rommColAct(act: RommColAct) {
+    if (act === 'open_romm') void api.openServerPage().catch(() => {});
+    else void loadRommCollections();
+  }
+
+  /** A RomM overview tile opens its platform or collection, with the list under its row open. */
+  function openRommTile(key: string) {
+    setRailGroupClosed(key.startsWith('platform:') ? ROMM_PLATFORMS_FOLD : ROMM_COLS_FOLD, false);
+    onRailSelect(key as RailKey);
+  }
+
+  /** A folding row's chevron: itch.io's Collections, RomM's Platforms or Collections. */
+  function onRailFold(key: string) {
+    if (key === ROMM_PLATFORMS_KEY) toggleRailGroup(ROMM_PLATFORMS_FOLD);
+    else if (key === ROMM_COLS_KEY) toggleRailGroup(ROMM_COLS_FOLD);
+    else toggleRailGroup(ITCH_COLS_FOLD);
+  }
+
   /** A tile opens its collection, with the list under Collections open. */
   function openCollection(key: string) {
     setRailGroupClosed(ITCH_COLS_FOLD, false);
@@ -528,6 +583,9 @@
     if (key !== librarySelection.key) leaveSelectMode();
     // Collections' name selects the overview and opens the list if it was folded.
     if (key === ITCH_COLS_KEY && colsRail?.row.chevron) setRailGroupClosed(ITCH_COLS_FOLD, false);
+    // RomM's Platforms and Collections too (Collections only while it has a list to open).
+    if (key === ROMM_PLATFORMS_KEY) setRailGroupClosed(ROMM_PLATFORMS_FOLD, false);
+    if (key === ROMM_COLS_KEY && rommRowByKey.get(ROMM_COLS_KEY)?.fold !== 'none') setRailGroupClosed(ROMM_COLS_FOLD, false);
     // A row's own click (its group is open) or a jump from the view (Open
     // Available), which opens a closed group.
     jumpToRail(key);
@@ -687,7 +745,27 @@
     if (entry.key.startsWith('store:')) return { ...base, countKind: storeCounts.get(entry.key) ?? 'number' };
     const r = rommRowByKey.get(entry.key);
     // A RomM row's count is RomM's own; Discover has none.
-    if (r !== undefined) return { ...base, countTestId: r.countTestId ?? undefined, count: r.count ?? undefined };
+    if (r !== undefined) {
+      const row: RailPaneEntry<RailKey> = {
+        ...base,
+        countTestId: r.countTestId ?? undefined,
+        count: r.count ?? undefined,
+        countKind: r.countKind,
+        nested: r.parent !== undefined,
+        title: r.title ?? undefined,
+        marks: r.marks ? { ...r.marks, smartTitle: SMART_MARK_TITLE } : undefined,
+        separator: r.separator ? { caption: PUBLIC_CAPTION, label: PUBLIC_CAPTION_LABEL, line: r.separator.line } : null,
+      };
+      if (r.fold === undefined) return row;
+      // Platforms and Collections: the chevron folds, the name selects; folded, it holds the view.
+      const label = r.kind === 'platforms' ? platformsChevronLabel : colsChevronLabel;
+      return {
+        ...row,
+        selected: base.selected || !!r.holds,
+        holds: r.holds ?? null,
+        fold: r.fold === 'none' ? 'none' : { open: r.fold.open, label: label(r.fold.open) },
+      };
+    }
     return base;
   }
 
@@ -698,7 +776,12 @@
     const all = rows.map(railRow);
     const held = closed ? all.find((r) => r.selected) : undefined;
     // itch.io's collections are drawn only while Collections lists them and is open.
-    const drawn = id === 'itch' && !(colsRail?.row.chevron && colsRail.row.open) ? all.filter((r) => !r.nested) : all;
+    const drawn =
+      id === 'itch' && !(colsRail?.row.chevron && colsRail.row.open)
+        ? all.filter((r) => !r.nested)
+        : id === 'romm'
+          ? all.filter((r) => rommDrawn.has(r.key))
+          : all;
     let mark: { mono: string; hue: string } | undefined;
     let flag: RailPaneGroup['flag'] = null;
     let installed: number | null = null;
@@ -1020,14 +1103,43 @@
     ariaLabel="Library filters"
     onSelect={onRailSelect}
     onToggle={(id) => toggleRailGroup(id as RailGroupId)}
-    onFold={() => toggleRailGroup(ITCH_COLS_FOLD)}
+    onFold={onRailFold}
   />
 
-  {#if rommScreen !== null && rommScreen.kind === 'emulators'}
+  {#if rommScreen !== null && (rommScreen.kind === 'platforms' || rommScreen.kind === 'collections')}
+    <!-- Library › RomM › Platforms or Collections (RommStorefront README §
+         RomM › Platforms and Collections): the overview of tiles. -->
+    <RommOverviewView
+      mode={rommScreen.kind}
+      platformRows={rommPlatformRows}
+      installedRows={installed.list}
+      platforms={catalog.platforms}
+      defaults={catalog.defaultEmulators}
+      host={rommHost(romm.status)}
+      now={nowSeconds}
+      onOpen={openRommTile}
+      onAct={rommColAct}
+      onSystems={() => navigation.goSettings('systems')}
+    />
+  {:else if rommScreen !== null && rommScreen.kind === 'collection' && rommCollection !== null}
+    <!-- Library › RomM › a collection: the platform screen's grid over its games. -->
+    {#key rommScreen.key}
+      <RommServerView
+        {active}
+        {catalog}
+        row={null}
+        collection={rommCollection}
+        connecting={false}
+        host={rommHost(romm.status)}
+        liveServer={romm.status.server_url}
+        installedRows={rommRows}
+      />
+    {/key}
+  {:else if rommScreen !== null && rommScreen.kind === 'emulators'}
     <!-- Library › RomM › Emulators (RommStorefront README): the server's
          emulator files as rows. -->
     <RommEmulatorsView host={rommHost(romm.status)} server={romm.status.server_url} />
-  {:else if rommScreen !== null}
+  {:else if rommScreen !== null && (rommScreen.kind === 'platform' || rommScreen.kind === 'discover')}
     <!-- Library › RomM › Discover or a platform (RommStorefront README): the
          old Server screens, beside the Library rail. -->
     {#key rommScreen.kind}

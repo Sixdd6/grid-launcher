@@ -873,6 +873,7 @@ pub fn run() {
             commands::romm::romm_disconnect,
             commands::romm::romm_collections,
             commands::romm::romm_collection_games,
+            commands::romm::romm_platform_covers,
             commands::welcome::welcome_status,
             commands::welcome::finish_welcome,
             commands::list_platforms,

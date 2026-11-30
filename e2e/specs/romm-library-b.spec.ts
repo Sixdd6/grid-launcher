@@ -52,10 +52,12 @@ describe('romm-library (b): connected', () => {
       timeoutMsg: 'the platform rows never appeared',
     });
     const order = await railOrder();
-    const romm = order.filter((id) => id.startsWith('library-rail-romm-') || id.startsWith('library-rail-platform-'));
-    // Platforms by label: Arcade, Super Nintendo Entertainment System, Windows 9x.
+    // The collections nested under Collections (2026-11-30) load on their own: left out here.
+    const romm = order.filter((id) => id === 'library-rail-romm-installed' || id === 'library-rail-romm-platforms' || id.startsWith('library-rail-platform-'));
+    // Platforms by label, nested under Platforms: Arcade, Super Nintendo Entertainment System, Windows 9x.
     expect(romm).toEqual([
       'library-rail-romm-installed',
+      'library-rail-romm-platforms',
       'library-rail-platform-arcade',
       'library-rail-platform-snes',
       'library-rail-platform-win',

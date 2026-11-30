@@ -99,9 +99,11 @@ const platforms = [
 ];
 
 describe('the Emulators rail row', () => {
-  it('shows sorted by label among the platform rows, with what this computer can install as its count', () => {
+  it('sits right after Installed, before Platforms (decision 13, 2026-11-30), counting what this computer can install', () => {
     const g = rommRailGroup(rommStatus(), platforms, [], ready());
-    expect(g?.rows.map((r) => r.key)).toEqual(['romm:installed', 'platform:emulators', 'platform:ngc', 'platform:snes']);
+    expect(g?.rows.map((r) => r.key)).toEqual(['romm:installed', 'platform:emulators', 'romm:platforms', 'platform:ngc', 'platform:snes', 'romm:collections']);
+    // The Emulators row is top level, never nested under Platforms.
+    expect(g?.rows[1].parent).toBeUndefined();
     expect(g?.rows[1]).toMatchObject({
       kind: 'emulators',
       label: 'Emulators',

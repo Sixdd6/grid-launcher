@@ -78,6 +78,11 @@
   } from '../../../gamestores/itchCollections';
   import { ensureItchCollections, itchCols } from '../../../stores/itchCollections.svelte';
   import TvItchCollections from '../../stores/TvItchCollections.svelte';
+  import TvRommOverview from './romm/TvRommOverview.svelte';
+  import TvRommCollection from './romm/TvRommCollection.svelte';
+  import { colSearchTitle, colGamesShown, findCollection, rommColId, parseRommColKey, ROMM_COLS_FOLD, ROMM_PLATFORMS_FOLD } from '../../../romm/collections';
+  import { followRommCollections, rommCols } from '../../../stores/rommCollections.svelte';
+  import { rommHost } from '../../../romm/words';
 
   // "Now" once per rail recompute, as the desktop's Library reads it.
   let nowSeconds = $derived.by(() => {
@@ -153,7 +158,20 @@
       else if (!rommConnected) resetEmulators();
     });
   });
-  let rommGroup = $derived(rommRailGroup(romm.status, rommConnected ? catalog.platforms : null, installed.list, rommEmulators.load));
+  // RomM › Collections: the list loads whenever RomM connects, as the platforms do.
+  $effect(() => {
+    const on = rommConnected;
+    const server = romm.status.server_url;
+    untrack(() => followRommCollections(on, server));
+  });
+  let rommGroup = $derived(
+    rommRailGroup(romm.status, rommConnected ? catalog.platforms : null, installed.list, rommEmulators.load, {
+      collections: rommCols.state,
+      platformsOpen: !uiSettings.railGroupClosed(ROMM_PLATFORMS_FOLD),
+      collectionsOpen: !uiSettings.railGroupClosed(ROMM_COLS_FOLD),
+      selected: tvRomm.view ?? '',
+    }),
+  );
   /**
    * The RomM row on show, after the fallback: when RomM drops while Discover
    * or a platform is open, RomM › Installed; when the group goes, none (All
@@ -168,6 +186,19 @@
     return to === 'all' ? null : (to as RommRailKey);
   });
   let rommRow = $derived(rommKey === null || rommGroup === null ? null : (rommGroup.rows.find((r) => r.key === rommKey) ?? null));
+  /** Library › RomM › Platforms or Collections (the overviews), or a collection. */
+  let rommOverview = $derived(rommRow?.kind === 'platforms' || rommRow?.kind === 'collections' ? rommRow.kind : null);
+  let rommCollection = $derived.by(() => {
+    const v = rommRow?.kind === 'collection' ? parseRommColKey(rommRow.key) : null;
+    return v?.kind === 'one' ? findCollection(rommCols.state, v.id) : null;
+  });
+  /** The open collection lists games: Y and RT work (not while it loads, failed or is empty). */
+  let rommColGames = $derived.by(() => {
+    const c = rommCollection;
+    if (c === null) return false;
+    const g = rommCols.state.games[rommColId(c)];
+    return g?.phase === 'ok' && colGamesShown(g.games ?? [], catalog.platforms).shown.length > 0;
+  });
   /** RomM › Emulators on show: rows, not covers; Y searches only once its list is here. */
   let emulatorsView = $derived(rommRow?.kind === 'emulators');
   let emulatorsReady = $derived(rommEmulators.load?.phase === 'ready');
@@ -456,6 +487,9 @@
       if (colsView) return colControls ? [{ button: 'Y', label: 'Search' }, { button: 'LT', label: ITCH_UNOWNED_TV.hint(showUnowned) }] : [];
       if (tvStores.view) return backupInstalled() ? [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }] : [{ button: 'Y', label: 'Search' }];
       if (emulatorsView) return emulatorsReady ? [{ button: 'Y', label: 'Search' }] : [];
+      // RomM's overviews: no Y, LT or RT; a collection: Y and RT while it lists games.
+      if (rommOverview) return [];
+      if (rommRow?.kind === 'collection') return rommColGames ? [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }] : [];
       if (rommKey !== null && rommKey !== 'romm:installed') return [{ button: 'Y', label: 'Search' }, { button: 'RT', label: 'Select' }];
       return [
         { button: 'Y', label: 'Search' },
@@ -467,6 +501,11 @@
       if (colsView) return colControls ? search : undefined;
       if (rommKey === 'romm:installed') return () => searchRomm(INSTALLED_SEARCH_TITLE);
       if (emulatorsView) return emulatorsReady ? () => searchRomm(EMULATORS_SEARCH_TITLE) : undefined;
+      if (rommOverview) return undefined;
+      if (rommRow?.kind === 'collection') {
+        const name = rommCollection?.name ?? '';
+        return rommColGames ? () => searchRomm(colSearchTitle(name)) : undefined;
+      }
       if (rommKey !== null) return () => searchRomm(searchTitle(rommRow?.label ?? ''));
       return search;
     },
@@ -477,6 +516,7 @@
     },
     get rt() {
       if (colsView) return undefined;
+      if (rommOverview || (rommRow?.kind === 'collection' && !rommColGames)) return undefined;
       if (rommKey !== null) return emulatorsView ? undefined : selToggle;
       return tvStores.view && !backupInstalled() ? undefined : selToggle;
     },
@@ -525,6 +565,16 @@
       <TvRommInstalled />
     {:else if rommKey !== null && rommRow && rommRow.kind === 'emulators'}
       <TvRommEmulators />
+    {:else if rommKey !== null && rommOverview}
+      {#key rommOverview}
+        <TvRommOverview mode={rommOverview} {catalog} platformRows={(rommGroup?.rows ?? []).filter((r) => r.parent === 'platforms')} host={rommHost(romm.status)} />
+      {/key}
+    {:else if rommKey !== null && rommRow?.kind === 'collection'}
+      {#if rommCollection}
+        {#key rommKey}
+          <TvRommCollection {catalog} collection={rommCollection} host={rommHost(romm.status)} />
+        {/key}
+      {/if}
     {:else if rommKey !== null && rommRow}
       {#key rommKey}
         <TvRommPlatform {catalog} row={rommRow} />

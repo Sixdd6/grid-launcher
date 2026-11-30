@@ -178,3 +178,37 @@ async fn smart_collection_games_use_smart_collection_id() {
     assert_eq!(games.len(), 1);
     assert_eq!(games[0].id, 9);
 }
+
+#[tokio::test]
+async fn platform_covers_ask_one_small_page_per_platform_and_never_fail() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/roms"))
+        .and(query_param("platform_ids", "1"))
+        .and(query_param("limit", "4"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "items": [
+                {"id": 11, "name": "A", "platform_id": 1,
+                 "path_cover_small": "/assets/romm/resources/roms/1/11/cover/small.png"},
+                {"id": 12, "name": "B", "platform_id": 1,
+                 "path_cover_large": "/assets/romm/resources/roms/1/12/cover/big.png"},
+                {"id": 13, "name": "C", "platform_id": 1}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/roms"))
+        .and(query_param("platform_ids", "2"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let out = client(&server.uri()).platform_covers(&[1, 2]).await;
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].platform_id, 1);
+    assert_eq!(out[0].covers.len(), 2);
+    assert!(out[0].covers[0].ends_with("/roms/1/11/cover/small.png"));
+    assert!(out[0].covers[1].ends_with("/roms/1/12/cover/big.png"));
+    assert_eq!(out[1].platform_id, 2);
+    assert!(out[1].covers.is_empty());
+}

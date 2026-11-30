@@ -452,6 +452,8 @@ Modules as declared in `src/lib.rs`:
   `RommClient::collection_games` pages `/api/roms` by `collection_id` or
   `smart_collection_id` through the same listing as `games` (`games_page_query`), so it
   returns the same `GameSummary` list. `/api/collections/virtual` is never requested.
+  `RommClient::platform_covers` reads one small `/api/roms` page per platform (`limit`
+  4) for the Library's Platforms overview tiles; a platform that fails gets no covers.
 - `secrets` — `Credential`, the `SecretStore`/`RaTokenStore`/`SteamKeyStore` traits (the
   RomM credential, the RetroAchievements token and the Steam Web API key: three
   independent keyring items under one service), and `KeyringStore`, the OS keyring
@@ -668,6 +670,8 @@ The shell owns *when* things run; grid-core owns *what* they do.
     `romm_collections` (`RommCollections`; `state: "not_connected"` without a live
     client) and `romm_collection_games(kind, id)` (`GameSummary[]`, like `list_games`)
     serve RomM collections; the UI re-asks on `romm-changed`.
+    `romm_platform_covers(platform_ids)` (`PlatformCovers[]`, never rejects) gives the
+    Platforms overview's tiles their first four covers.
   - `commands/welcome.rs` — `welcome_status` (`{ needed }`: `[setup] welcomed` is false)
     and `finish_welcome`.
   - `commands/systems.rs` — `system_platforms` (`systems::merge` over the catalog, the

@@ -226,6 +226,9 @@ export type RommCollections = {
   public: RommCollection[];
 };
 
+/** `romm_platform_covers`: one platform's first covers (0–4 server URLs). */
+export type RommPlatformCovers = { platform_id: number; covers: string[] };
+
 /** `discover_feed`: Server › Discover's two lists, already filtered and
  *  sorted by the backend (`grid_core::romm::discover`). */
 export type DiscoverFeed = {
@@ -1752,6 +1755,9 @@ export const api = {
    *  Rejects "not connected" like `listGames`. */
   rommCollectionGames: (kind: RommCollectionKind, id: number) =>
     invoke<GameSummary[]>('romm_collection_games', { kind, id }),
+  /** The Platforms overview tiles' covers: up to four per platform (one
+   *  small page each). Never rejects; a platform that failed has none. */
+  rommPlatformCovers: (platformIds: number[]) => invoke<RommPlatformCovers[]>('romm_platform_covers', { platformIds }),
   getRomDetail: (romId: number) => invoke<RomDetail>('get_rom_detail', { romId }),
   /** Server › Discover's New releases and Recently added. */
   discoverFeed: () => invoke<DiscoverFeed>('discover_feed'),

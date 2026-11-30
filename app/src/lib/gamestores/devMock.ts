@@ -17,19 +17,21 @@ const HUES = ['#7a4b9c', '#2f7a6b', '#a5552f', '#36588f', '#8f3650', '#5f7a2f'];
 
 /** A collection's games, shaped like `list_games`'s. Ids 11 and 12 match the
  *  installed RomM rows below, so the merged grid shows Play on them. */
-function fakeCollectionGames(name: string, count: number): GameSummary[] {
+function fakeCollectionGames(name: string, count: number, jaguar = false): GameSummary[] {
   return Array.from({ length: count }, (_, i) => {
-    const title = i === 0 ? 'Velvet Static' : i === 1 ? 'Cinder Peaks' : `${name} ${i + 1}`;
+    const title = jaguar ? (i === 0 ? 'Cobalt Runner' : 'Tempest Yard') : i === 0 ? 'Velvet Static' : i === 1 ? 'Cinder Peaks' : `${name} ${i + 1}`;
     const cover = fakeCover(title, HUES[i % HUES.length]);
     return {
-      id: i === 0 ? 11 : i === 1 ? 12 : 5000 + i,
+      id: jaguar ? 7000 + i : i === 0 ? 11 : i === 1 ? 12 : 5000 + i,
       name: title,
-      platform_id: 1,
+      // `?platforms` lists Super Nintendo as 1 and PlayStation 2 as 3; the
+      // Atari Jaguar (99) is on no list and has no emulator.
+      platform_id: jaguar ? 99 : i === 1 ? 1 : 3,
       path_cover_small: cover,
       path_cover_large: cover,
       screenshot_urls: [],
       fanart_urls: [],
-      platform_display_name: i === 1 ? 'Super Nintendo' : 'PlayStation',
+      platform_display_name: jaguar ? 'Atari Jaguar' : i === 1 ? 'Super Nintendo Entertainment System' : 'PlayStation 2',
       genres: [],
       created_at: '',
       first_release_date: null,
@@ -60,9 +62,25 @@ const FAKE_COLLECTIONS: { own: RommCollection[]; public: RommCollection[] } = {
   own: [
     fakeCollection(1, 'handmade', 'Favourites', 6, { is_favorite: true }),
     fakeCollection(2, 'handmade', 'Couch co-op', 3, { description: 'Two pads, one sofa.' }),
+    fakeCollection(3, 'handmade', 'Jaguar oddities', 2, {
+      description: 'Odd Atari Jaguar games for a rainy day.',
+      is_public: true,
+      covers: fakeCollectionGames('Jaguar oddities', 2, true).map((g) => g.path_cover_small ?? ''),
+    }),
     fakeCollection(1, 'smart', 'Short RPGs', 9, { filter_summary: 'Genre: RPG · HLTB under 10h' }),
+    fakeCollection(2, 'smart', 'SNES classics', 0, { filter_summary: 'Platform is Super Nintendo · Rating 95 or higher', covers: [] }),
+    fakeCollection(4, 'handmade', 'To play next', 0, { covers: [] }),
   ],
-  public: [fakeCollection(7, 'handmade', 'Arcade night', 2, { owner: 'friend', is_public: true })],
+  public: [
+    fakeCollection(7, 'handmade', 'Arcade night', 2, { owner: 'friend', is_public: true }),
+    fakeCollection(8, 'handmade', 'Family night', 5, {
+      owner: 'admin',
+      is_public: true,
+      description: 'Easy to pick up, fun for everyone.',
+      covers: [fakeCover('Family night', '#b5603a')],
+    }),
+    fakeCollection(3, 'smart', 'Top rated', 5, { owner: 'admin', is_public: true, filter_summary: 'Rating 90 or higher' }),
+  ],
 };
 
 const UI = {
@@ -206,8 +224,9 @@ export function installDevMock(): void {
           ].map(([slug, name], i) => ({ id: i + 1, name, slug, rom_count: 10 + i, custom_name: null, display_name: name }))
         : [],
     list_games: () => [],
-    // RomM collections (connect with `__gridFake.romm('connected')`): own
-    // Favourites, a handmade and a smart one, and another user's public one.
+    // RomM collections (connect with `__gridFake.romm('connected')`): yours
+    // (Favourites, handmade, smart, your own public one, empty ones) and
+    // other people's public ones (one with its own cover, one smart).
     romm_collections: () =>
       rommStatus.connection === 'connected'
         ? { state: 'ok', ...FAKE_COLLECTIONS }
@@ -216,8 +235,13 @@ export function installDevMock(): void {
       const all = [...FAKE_COLLECTIONS.own, ...FAKE_COLLECTIONS.public];
       const c = all.find((x) => x.kind === args.kind && x.id === Number(args.id));
       if (rommStatus.connection !== 'connected') throw new Error('not connected');
-      return c ? fakeCollectionGames(c.name, c.rom_count) : [];
+      return c ? fakeCollectionGames(c.name, c.rom_count, c.name === 'Jaguar oddities') : [];
     },
+    romm_platform_covers: (args) =>
+      (args.platformIds as number[]).map((id) => ({
+        platform_id: id,
+        covers: Array.from({ length: id % 5 }, (_, i) => fakeCover(`P${id}·${i + 1}`, HUES[(id + i) % HUES.length])),
+      })),
     get_ui_mode: () => ({ mode: tvMode ? 'tv' : 'desktop', started_with_tv: tvMode, fullscreen: false }),
     setup_status: () => ({ needed: false }),
     // `?welcome` opens the first-run welcome (its store rows, itch.io's card in place).
