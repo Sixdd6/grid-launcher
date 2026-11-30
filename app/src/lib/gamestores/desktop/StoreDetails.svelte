@@ -768,6 +768,21 @@
     border: none;
   }
 
+  /* The second click of a secondary button (Uninstall): the pointer is
+     still on it, so the hover can't swap in the surface fill under the
+     confirm's colours. Same shape as Details' confirm: danger outline and
+     label on no fill, AA in both themes. */
+  .action button.secondary.confirm,
+  .action button.secondary.confirm:hover:not(:disabled) {
+    background: transparent;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+  }
+
+  .action button.secondary.confirm:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+
   .action button:disabled {
     opacity: 0.6;
     cursor: default;

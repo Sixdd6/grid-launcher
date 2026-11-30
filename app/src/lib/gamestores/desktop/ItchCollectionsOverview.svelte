@@ -72,7 +72,9 @@
     padding: 10px 10px 12px;
     border: 1px solid var(--line);
     border-radius: var(--r-row);
-    background: var(--surface);
+    /* A tile sits straight on the art: the panel floor, so its text keeps
+       AA over any background image (app.css "Surface levels"). */
+    background: var(--panel);
     color: var(--text);
     font: inherit;
     text-align: left;
@@ -81,7 +83,7 @@
 
   .tile:hover {
     border-color: var(--line-strong);
-    background: var(--field);
+    background: linear-gradient(var(--field), var(--field)), var(--panel);
   }
 
   .tile:focus-visible {
@@ -102,7 +104,7 @@
   .tile.skel {
     min-height: 118px;
     cursor: default;
-    background: var(--field);
+    background: linear-gradient(var(--field), var(--field)), var(--panel);
   }
 
   .strip {
