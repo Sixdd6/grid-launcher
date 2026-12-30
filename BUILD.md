@@ -74,6 +74,7 @@ starts on Ubuntu 22.04/24.04, distributions built on them, or Debian 12.
     scripts/ctr.sh run <cmd...>      # any command, cwd = the repo
     scripts/ctr.sh shell             # interactive shell
     scripts/ctr.sh clean [--all]     # drop this checkout's volumes (--all: caches too)
+    scripts/ctr.sh prune             # drop volumes of deleted worktrees (every run does too)
 
 `CTR_CPUS` and `CTR_MEMORY` (e.g. `2`, `4g`) can lower the cap, never raise it. At most two
 containers run at once, counted across grid-launcher and free-budget (they share the slot

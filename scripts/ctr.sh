@@ -14,6 +14,8 @@
 #   scripts/ctr.sh packages [ver]     build the release job's .deb and .rpm into ctr-out/
 #   scripts/ctr.sh clean [--all]      remove this checkout's target and node_modules volumes
 #                                     (--all: also the shared cargo, npm and tool cache volumes)
+#   scripts/ctr.sh prune              remove the volumes of checkouts that no longer exist (deleted
+#                                     git worktrees); every container run does this first
 #
 # Two images, each matching the CI job it stands in for (.github/workflows/build.yml):
 # Ubuntu 24.04 for the gate, e2e, run and shell (the check and e2e jobs), and Debian 13
@@ -82,6 +84,31 @@ locked() {
 CACHE_PREFIX=grid-launcher
 VOL_PREFIX=${CTR_VOL_PREFIX:-grid-launcher-$(printf %s "$repo" | sha256sum | cut -c1-8)}
 TARGET_VOLUME=$VOL_PREFIX-target
+# Every per-checkout volume carries a label with its checkout's path. Git has no hook for a removed
+# worktree, so each container run first removes the labelled volumes whose checkout is gone.
+# Volumes without the label (the shared caches, a CTR_VOL_PREFIX override) are never touched, and
+# without -f podman refuses to remove a volume that a container uses.
+CHECKOUT_LABEL=grid-launcher.checkout
+prune_volumes() {
+  local name path
+  while IFS=$'\t' read -r name path; do
+    [ -n "$name" ] && [ "${path#/}" != "$path" ] && [ ! -e "$path/.git" ] || continue
+    if podman volume rm "$name" >/dev/null 2>&1; then
+      echo "ctr.sh: removed volume $name (its checkout $path is gone)" >&2
+    fi
+  done < <(podman volume ls -q --filter "label=$CHECKOUT_LABEL" 2>/dev/null \
+    | xargs -r podman volume inspect \
+      --format "{{.Name}}{{\"\\t\"}}{{index .Labels \"$CHECKOUT_LABEL\"}}" 2>/dev/null || true)
+}
+# Create the given volumes with the label, before podman run would create them without it.
+label_volumes() {
+  [ -z "${CTR_VOL_PREFIX:-}" ] || return 0
+  local v
+  for v in "$@"; do
+    podman volume create --ignore --label "$CHECKOUT_LABEL=$repo" "$v" >/dev/null
+  done
+}
+
 # Extra podman arguments for one command (appimage adds its tool cache).
 EXTRA_ARGS=()
 
@@ -96,6 +123,8 @@ build() { build_image "$CHECK_TAG" "$CHECK_BASE" && build_image "$RELEASE_TAG" "
 podman_args() {
   # Create the mount points as the host user, so they are not left owned by a subuid.
   mkdir -p target app/node_modules e2e/node_modules
+  prune_volumes
+  label_volumes "$TARGET_VOLUME" "$VOL_PREFIX-app-node_modules" "$VOL_PREFIX-e2e-node_modules"
   args=(--rm --userns=keep-id --cpus="$CPUS" --memory="$MEMORY" --memory-swap="$MEMORY"
     --cpu-shares=128 --pids-limit=8192
     --security-opt label=disable --security-opt no-new-privileges --cap-drop=all
@@ -269,5 +298,6 @@ case "${1:-}" in
       for v in cargo-registry cargo-git npm xdg-cache; do podman volume rm -f "$CACHE_PREFIX-$v" >/dev/null; done
     fi
     echo "volumes removed" ;;
-  *) echo "usage: $0 {build|run <cmd...>|shell|gate|wincheck|e2e [groups...]|appimage [version]|packages [version]|clean [--all]}" >&2; exit 2 ;;
+  prune) prune_volumes ;;
+  *) echo "usage: $0 {build|run <cmd...>|shell|gate|wincheck|e2e [groups...]|appimage [version]|packages [version]|clean [--all]|prune}" >&2; exit 2 ;;
 esac
